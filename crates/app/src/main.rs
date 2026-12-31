@@ -465,10 +465,7 @@ fn TimetableView(
 }
 
 #[component]
-fn TeachersView(
-    mut teachers: Signal<Vec<Teacher>>,
-    mut message: Signal<String>,
-) -> Element {
+fn TeachersView(mut teachers: Signal<Vec<Teacher>>, mut message: Signal<String>) -> Element {
     let mut name = use_signal(String::new);
     let mut areas = use_signal(String::new);
     rsx! {
