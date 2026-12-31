@@ -21,7 +21,7 @@ enum View {
     Settings,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct AppSignals {
     subjects: Signal<Vec<String>>,
     teachers: Signal<Vec<Teacher>>,
@@ -497,7 +497,7 @@ fn TimetableView(
                                             ondragend: move |_| dragged_event.set(None),
                                             onclick: {
                                                 let selected = event.clone();
-                                                move |e| {
+                                                move |e: MouseEvent| {
                                                     e.stop_propagation();
                                                     selected_event.set(Some(selected.clone()));
                                                     draft.set(selected.clone());
@@ -547,7 +547,7 @@ fn TimetableView(
                             ondragend: move |_| dragged_event.set(None),
                             onclick: {
                                 let selected = event.clone();
-                                move |e| {
+                                move |e: MouseEvent| {
                                     e.stop_propagation();
                                     selected_event.set(Some(selected.clone()));
                                     draft.set(selected.clone());
@@ -573,7 +573,7 @@ fn TimetableView(
                                     label { class:"switch-row",
                                         input { r#type:"checkbox", checked:draft.read().subjects.contains(&subject) || (draft.read().subjects.is_empty() && normalize_subject(&draft.read().area) == normalize_subject(&subject)), onchange: {
                                             let subject_name = subject.clone();
-                                            move |e| {
+                                            move |e: FormEvent| {
                                                 let mut selected = draft.read().subjects.clone();
                                                 if e.checked() {
                                                     if !selected.contains(&subject_name) { selected.push(subject_name.clone()); }
@@ -738,7 +738,7 @@ fn TeachersView(
                     label { class:"switch-row",
                         input { r#type:"checkbox", checked:selected_subjects.read().contains(&subject), onchange: {
                             let subject_name = subject.clone();
-                            move |e| {
+                            move |e: FormEvent| {
                                 let mut selected = selected_subjects.read().clone();
                                 if e.checked() {
                                     if !selected.contains(&subject_name) { selected.push(subject_name.clone()); }
