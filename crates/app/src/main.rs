@@ -384,9 +384,9 @@ fn TimetableView(
                     .is_some_and(|id| room_filter.read().contains(id)))
                 && (subject_filter.read().is_empty()
                     || subject_filter.read().iter().any(|subject| {
-                        event_subject_names(event)
-                            .iter()
-                            .any(|event_subject| normalize_subject(subject) == normalize_subject(event_subject))
+                        event_subject_names(event).iter().any(|event_subject| {
+                            normalize_subject(subject) == normalize_subject(event_subject)
+                        })
                     }))
                 && (search.read().is_empty()
                     || event
@@ -397,9 +397,11 @@ fn TimetableView(
                         .area
                         .to_lowercase()
                         .contains(&search.read().to_lowercase())
-                    || event_subject_names(event)
-                        .iter()
-                        .any(|subject| subject.to_lowercase().contains(&search.read().to_lowercase())))
+                    || event_subject_names(event).iter().any(|subject| {
+                        subject
+                            .to_lowercase()
+                            .contains(&search.read().to_lowercase())
+                    }))
         })
         .cloned()
         .collect::<Vec<_>>();
@@ -914,10 +916,7 @@ fn SubjectsView(
 }
 
 #[component]
-fn DatabaseModelsView(
-    state: AppSignals,
-    mut message: Signal<String>,
-) -> Element {
+fn DatabaseModelsView(state: AppSignals, mut message: Signal<String>) -> Element {
     let mut snapshot_json = use_signal(String::new);
     rsx! {
         section { class:"settings-card",
@@ -1210,7 +1209,10 @@ fn apply_model_snapshot(mut snapshot: AppSnapshot, state: AppSignals, mut messag
                     if warnings.is_empty() {
                         message.set("All database models were updated".into());
                     } else {
-                        message.set(format!("Models updated with warnings: {}", warnings.join("; ")));
+                        message.set(format!(
+                            "Models updated with warnings: {}",
+                            warnings.join("; ")
+                        ));
                     }
                 }
                 Err(error) => message.set(format!("Could not apply model changes: {error}")),
@@ -1238,7 +1240,10 @@ fn validate_model_snapshot(snapshot: &AppSnapshot) -> std::result::Result<(), St
         .map(|subject| normalize_subject(subject))
         .collect();
     if subject_names.len() != snapshot.subjects.len()
-        || snapshot.subjects.iter().any(|subject| subject.trim().is_empty())
+        || snapshot
+            .subjects
+            .iter()
+            .any(|subject| subject.trim().is_empty())
     {
         return Err("subject names must be non-empty and unique".into());
     }
@@ -1251,10 +1256,12 @@ fn validate_model_snapshot(snapshot: &AppSnapshot) -> std::result::Result<(), St
         snapshot.rooms.iter().map(|room| room.id.as_str()).collect();
     if teacher_ids.len() != snapshot.teachers.len()
         || snapshot.teachers.iter().any(|teacher| {
-            teacher.id.trim().is_empty() || teacher.name.trim().is_empty()
-                || teacher.areas.iter().any(|subject| {
-                    !subject_names.contains(&normalize_subject(subject))
-                })
+            teacher.id.trim().is_empty()
+                || teacher.name.trim().is_empty()
+                || teacher
+                    .areas
+                    .iter()
+                    .any(|subject| !subject_names.contains(&normalize_subject(subject)))
         })
     {
         return Err("teacher IDs, names, and subject assignments must be valid and unique".into());
@@ -1276,7 +1283,10 @@ fn validate_model_snapshot(snapshot: &AppSnapshot) -> std::result::Result<(), St
             || event.day_index >= 7
             || !matches!((start, end), (Some(start), Some(end)) if start < end)
         {
-            return Err(format!("lesson '{}' has an invalid ID, day, or time range", event.title));
+            return Err(format!(
+                "lesson '{}' has an invalid ID, day, or time range",
+                event.title
+            ));
         }
         if event
             .room_id
@@ -1286,12 +1296,19 @@ fn validate_model_snapshot(snapshot: &AppSnapshot) -> std::result::Result<(), St
                 .iter()
                 .any(|teacher_id| !teacher_ids.contains(teacher_id.as_str()))
         {
-            return Err(format!("lesson '{}' references a missing room or teacher", event.title));
+            return Err(format!(
+                "lesson '{}' references a missing room or teacher",
+                event.title
+            ));
         }
-        if event_subject_names(event).iter().any(|subject| {
-            !subject_names.contains(&normalize_subject(subject))
-        }) {
-            return Err(format!("lesson '{}' references an unknown subject", event.title));
+        if event_subject_names(event)
+            .iter()
+            .any(|subject| !subject_names.contains(&normalize_subject(subject)))
+        {
+            return Err(format!(
+                "lesson '{}' references an unknown subject",
+                event.title
+            ));
         }
     }
     let mut break_ids = std::collections::HashSet::new();
@@ -1301,27 +1318,22 @@ fn validate_model_snapshot(snapshot: &AppSnapshot) -> std::result::Result<(), St
             || day_break.day_index >= 7
             || !matches!((to_minutes(&day_break.start), to_minutes(&day_break.end)), (Some(start), Some(end)) if start < end)
         {
-            return Err(format!("break '{}' has an invalid ID, day, or time range", day_break.label));
+            return Err(format!(
+                "break '{}' has an invalid ID, day, or time range",
+                day_break.label
+            ));
         }
     }
-    if snapshot
-        .constraints
+    if snapshot.constraints.iter().any(|limit| {
+        !room_ids.contains(limit.room_id.as_str())
+            || !subject_names.contains(&normalize_subject(&limit.area))
+    }) || snapshot.teacher_constraints.iter().any(|limit| {
+        !teacher_ids.contains(limit.teacher_id.as_str())
+            || !subject_names.contains(&normalize_subject(&limit.area))
+    }) || snapshot
+        .teacher_unavailability
         .iter()
-        .any(|limit| {
-            !room_ids.contains(limit.room_id.as_str())
-                || !subject_names.contains(&normalize_subject(&limit.area))
-        })
-        || snapshot
-            .teacher_constraints
-            .iter()
-            .any(|limit| {
-                !teacher_ids.contains(limit.teacher_id.as_str())
-                    || !subject_names.contains(&normalize_subject(&limit.area))
-            })
-        || snapshot
-            .teacher_unavailability
-            .iter()
-            .any(|rule| !teacher_ids.contains(rule.teacher_id.as_str()))
+        .any(|rule| !teacher_ids.contains(rule.teacher_id.as_str()))
     {
         return Err("a scheduling rule references a missing room or teacher".into());
     }
@@ -1380,10 +1392,7 @@ fn timetable_time_slots(config: &TimetableConfig, events: &[TimetableEvent]) -> 
     let start = config.start_hour.min(24) * 60;
     let end = config.end_hour.min(24) * 60;
     let step = (60 / config.slots_per_hour.max(1)).max(1) as usize;
-    let mut time_slots: Vec<String> = (start..end)
-        .step_by(step)
-        .map(format_minutes)
-        .collect();
+    let mut time_slots: Vec<String> = (start..end).step_by(step).map(format_minutes).collect();
     time_slots.extend(events.iter().map(|event| event.start.clone()));
     time_slots.sort_by_key(|time| to_minutes(time).unwrap_or(u32::MAX));
     time_slots.dedup();
@@ -1398,7 +1407,8 @@ fn move_event_to_grid(
     mut state: EventMoveSignals,
     mut message: Signal<String>,
 ) -> bool {
-    let Some(mut candidate) = state.events
+    let Some(mut candidate) = state
+        .events
         .read()
         .iter()
         .find(|event| event.id == event_id)
@@ -1468,7 +1478,8 @@ fn move_event_to_grid(
         return false;
     }
 
-    let Some(index) = state.events
+    let Some(index) = state
+        .events
         .read()
         .iter()
         .position(|event| event.id == candidate.id)

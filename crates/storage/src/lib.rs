@@ -276,9 +276,7 @@ impl SqliteRepository {
     pub async fn save_subject(&self, name: &str) -> StorageResult<()> {
         let name = name.trim();
         if name.is_empty() {
-            return Err(StorageError::Backup(
-                "subject name cannot be empty".into(),
-            ));
+            return Err(StorageError::Backup("subject name cannot be empty".into()));
         }
         let id = format!("subject-{}", normalize_subject(name));
         sqlx::query("INSERT OR IGNORE INTO subjects(id,name,display_order) VALUES (?1,?2,(SELECT COUNT(*) FROM subjects))")
@@ -293,16 +291,15 @@ impl SqliteRepository {
         let old_name = old_name.trim();
         let new_name = new_name.trim();
         if old_name.is_empty() || new_name.is_empty() {
-            return Err(StorageError::Backup(
-                "subject name cannot be empty".into(),
-            ));
+            return Err(StorageError::Backup("subject name cannot be empty".into()));
         }
         let mut tx = self.pool.begin().await?;
-        let result = sqlx::query("UPDATE subjects SET name=?1 WHERE lower(trim(name))=lower(trim(?2))")
-            .bind(new_name)
-            .bind(old_name)
-            .execute(&mut *tx)
-            .await?;
+        let result =
+            sqlx::query("UPDATE subjects SET name=?1 WHERE lower(trim(name))=lower(trim(?2))")
+                .bind(new_name)
+                .bind(old_name)
+                .execute(&mut *tx)
+                .await?;
         if result.rows_affected() == 0 {
             tx.rollback().await?;
             return Err(StorageError::Backup(format!(
@@ -315,9 +312,8 @@ impl SqliteRepository {
             "teacher_subject_limits",
             "subject_time_windows",
         ] {
-            let query = format!(
-                "UPDATE {table} SET area=?1 WHERE lower(trim(area))=lower(trim(?2))"
-            );
+            let query =
+                format!("UPDATE {table} SET area=?1 WHERE lower(trim(area))=lower(trim(?2))");
             sqlx::query(&query)
                 .bind(new_name)
                 .bind(old_name)
@@ -330,12 +326,11 @@ impl SqliteRepository {
 
     pub async fn delete_subject(&self, name: &str) -> StorageResult<()> {
         let mut tx = self.pool.begin().await?;
-        let subject_id: Option<String> = sqlx::query_scalar(
-            "SELECT id FROM subjects WHERE lower(trim(name))=lower(trim(?1))",
-        )
-        .bind(name.trim())
-        .fetch_optional(&mut *tx)
-        .await?;
+        let subject_id: Option<String> =
+            sqlx::query_scalar("SELECT id FROM subjects WHERE lower(trim(name))=lower(trim(?1))")
+                .bind(name.trim())
+                .fetch_optional(&mut *tx)
+                .await?;
         let Some(subject_id) = subject_id else {
             tx.rollback().await?;
             return Ok(());
@@ -349,9 +344,7 @@ impl SqliteRepository {
             "teacher_subject_limits",
             "subject_time_windows",
         ] {
-            let query = format!(
-                "DELETE FROM {table} WHERE lower(trim(area))=lower(trim(?1))"
-            );
+            let query = format!("DELETE FROM {table} WHERE lower(trim(area))=lower(trim(?1))");
             sqlx::query(&query)
                 .bind(name.trim())
                 .execute(&mut *tx)
@@ -853,17 +846,13 @@ impl SqliteRepository {
                     .iter()
                     .flat_map(|teacher| teacher.areas.iter().cloned()),
             )
-            .chain(snapshot.events.iter().flat_map(|event| {
-                event_subject_names(event)
-                    .into_iter()
-                    .map(str::to_string)
-            }))
             .chain(
                 snapshot
-                    .constraints
+                    .events
                     .iter()
-                    .map(|limit| limit.area.clone()),
+                    .flat_map(|event| event_subject_names(event).into_iter().map(str::to_string)),
             )
+            .chain(snapshot.constraints.iter().map(|limit| limit.area.clone()))
             .chain(
                 snapshot
                     .teacher_constraints
@@ -944,7 +933,8 @@ impl SqliteRepository {
             self.set_setting("tt_preset", preset).await?;
         }
         if let Some(profile) = &snapshot.local_profile {
-            self.save_local_profile(&profile.name, &profile.email).await?;
+            self.save_local_profile(&profile.name, &profile.email)
+                .await?;
         }
         Ok(warnings)
     }

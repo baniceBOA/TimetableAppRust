@@ -638,12 +638,7 @@ pub fn suggest_free_slots(
                     .any(|subject| normalize_subject(subject) == normalize_subject(&rule.area))
                     && rule.day_index == candidate.day_index
                     && rule.mode == WindowMode::Forbid
-                    && intervals_overlap(
-                        &candidate.start,
-                        &candidate.end,
-                        &rule.start,
-                        &rule.end,
-                    )
+                    && intervals_overlap(&candidate.start, &candidate.end, &rule.start, &rule.end)
             });
             let outside_allow = candidate_subjects.iter().any(|subject| {
                 let allows: Vec<_> = subject_windows
@@ -655,9 +650,9 @@ pub fn suggest_free_slots(
                     })
                     .collect();
                 !allows.is_empty()
-                    && !allows
-                        .iter()
-                        .any(|rule| encloses(&candidate.start, &candidate.end, &rule.start, &rule.end))
+                    && !allows.iter().any(|rule| {
+                        encloses(&candidate.start, &candidate.end, &rule.start, &rule.end)
+                    })
             });
             if !conflict && !teacher_blocked && !subject_blocked && !outside_allow {
                 suggestions.push(FreeSlot {

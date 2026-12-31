@@ -46,7 +46,12 @@ pub async fn load_snapshot() -> BrowserSnapshot {
     if snapshot.subjects.is_empty() {
         let mut subjects = std::collections::BTreeSet::new();
         for teacher in &snapshot.teachers {
-            subjects.extend(teacher.areas.iter().map(|subject| subject.trim().to_string()));
+            subjects.extend(
+                teacher
+                    .areas
+                    .iter()
+                    .map(|subject| subject.trim().to_string()),
+            );
         }
         for event in &snapshot.events {
             subjects.extend(event_subject_names(event).into_iter().map(str::to_string));
