@@ -45,8 +45,14 @@ dx build --release --platform web -p timetable-app
 ## Targets
 
 - Desktop: Dioxus Desktop + SQLite through SQLx.
-- Web: Dioxus Web. Browser state is currently in-memory until the IndexedDB adapter is completed.
+- Web: Dioxus Web. Browser state is persisted in IndexedDB.
 - No server, account synchronization, telemetry, or remote storage is used.
+
+## Managing timetable data
+
+Add subjects in **Subjects** first, then assign one or more catalog subjects to each teacher and lesson. On the weekly timetable, drag a lesson to a different day, room, or time slot to move it. Drop it into the temporary tray below the grid to park it while rearranging; its saved position stays unchanged until you drop it back onto the grid. Tray contents are session-only.
+
+Use **Database editor** to load and edit the complete versioned JSON snapshot of the application models, including scheduling rules and settings. Invalid JSON or invalid model references are rejected before applying changes. Keep a backup before making bulk edits.
 
 ## Database
 

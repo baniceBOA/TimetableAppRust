@@ -40,6 +40,8 @@ pub struct Event {
     #[serde(default)]
     pub area: String,
     #[serde(default)]
+    pub subjects: Vec<String>,
+    #[serde(default)]
     pub room_id: Option<String>,
     #[serde(default = "default_primary")]
     pub color: String,
@@ -269,6 +271,7 @@ pub struct AppSnapshot {
     #[serde(default)]
     pub format_version: u32,
     pub exported_at: Option<DateTime<Utc>>,
+    pub local_profile: Option<LocalProfile>,
     pub teachers: Vec<Teacher>,
     pub rooms: Vec<Room>,
     pub events: Vec<Event>,
@@ -362,7 +365,7 @@ pub fn to_minutes(value: &str) -> Option<u32> {
     let mut parts = value.split(':');
     let hour = parts.next()?.parse::<u32>().ok()?;
     let minute = parts.next()?.parse::<u32>().ok()?;
-    if hour > 23 || minute > 59 {
+    if hour > 24 || minute > 59 || (hour == 24 && minute != 0) {
         return None;
     }
     Some(hour * 60 + minute)
@@ -382,6 +385,18 @@ pub fn intervals_overlap(a_start: &str, a_end: &str, b_start: &str, b_end: &str)
 
 pub fn normalize_subject(value: &str) -> String {
     value.trim().to_lowercase()
+}
+
+pub fn event_subject_names(event: &Event) -> Vec<&str> {
+    if event.subjects.is_empty() {
+        if event.area.trim().is_empty() {
+            Vec::new()
+        } else {
+            vec![event.area.as_str()]
+        }
+    } else {
+        event.subjects.iter().map(String::as_str).collect()
+    }
 }
 
 pub fn validate_event(
@@ -440,8 +455,11 @@ pub fn validate_event(
         }
     }
 
-    let subject = normalize_subject(&event.area);
-    if !subject.is_empty() {
+    for subject_name in event_subject_names(event) {
+        let subject = normalize_subject(subject_name);
+        if subject.is_empty() {
+            continue;
+        }
         let matching: Vec<_> = rules
             .subject_windows
             .iter()
@@ -473,8 +491,56 @@ pub fn validate_event(
                 "Event overlaps a forbidden subject window",
             ));
         }
-    }
+        if let Some(room_id) = &event.room_id {
+            if rules.limit_switches.room_limits {
+                if let Some(limit) = rules.room_limits.iter().find(|limit| {
+                    limit.room_id == *room_id && normalize_subject(&limit.area) == subject
+                }) {
+                    let count = events
+                        .iter()
+                        .filter(|other| {
+                            other.id != event.id
+                                && other.room_id.as_deref() == Some(room_id.as_str())
+                                && event_subject_names(other).iter().any(|other_subject| {
+                                    normalize_subject(other_subject) == subject
+                                })
+                        })
+                        .count() as u32;
+                    if count + 1 > limit.max_per_week {
+                        issues.push(issue(
+                            "room-limit",
+                            "Room/subject weekly limit would be exceeded",
+                        ));
+                    }
+                }
+            }
+        }
 
+        if rules.limit_switches.teacher_limits {
+            for teacher_id in event_teacher_ids(event) {
+                if let Some(limit) = rules.teacher_limits.iter().find(|limit| {
+                    limit.teacher_id == teacher_id && normalize_subject(&limit.area) == subject
+                }) {
+                    let count = events
+                        .iter()
+                        .filter(|other| {
+                            other.id != event.id
+                                && event_teacher_ids(other).contains(&teacher_id)
+                                && event_subject_names(other).iter().any(|other_subject| {
+                                    normalize_subject(other_subject) == subject
+                                })
+                        })
+                        .count() as u32;
+                    if count + 1 > limit.max_per_week {
+                        issues.push(issue(
+                            "teacher-limit",
+                            "Teacher/subject weekly limit would be exceeded",
+                        ));
+                    }
+                }
+            }
+        }
+    }
     if let Some(room_id) = &event.room_id {
         if let Some(room) = rooms.iter().find(|room| room.id == *room_id) {
             if let (Some(capacity), Some(class_size)) = (room.capacity, event.class_size) {
@@ -485,49 +551,6 @@ pub fn validate_event(
                             "Room capacity {} is below class size {}",
                             capacity, class_size
                         ),
-                    ));
-                }
-            }
-        }
-        if rules.limit_switches.room_limits {
-            if let Some(limit) = rules.room_limits.iter().find(|limit| {
-                limit.room_id == *room_id && normalize_subject(&limit.area) == subject
-            }) {
-                let count = events
-                    .iter()
-                    .filter(|other| {
-                        other.id != event.id
-                            && other.room_id.as_deref() == Some(room_id.as_str())
-                            && normalize_subject(&other.area) == subject
-                    })
-                    .count() as u32;
-                if count + 1 > limit.max_per_week {
-                    issues.push(issue(
-                        "room-limit",
-                        "Room/subject weekly limit would be exceeded",
-                    ));
-                }
-            }
-        }
-    }
-
-    if rules.limit_switches.teacher_limits {
-        for teacher_id in event_teacher_ids(event) {
-            if let Some(limit) = rules.teacher_limits.iter().find(|limit| {
-                limit.teacher_id == teacher_id && normalize_subject(&limit.area) == subject
-            }) {
-                let count = events
-                    .iter()
-                    .filter(|other| {
-                        other.id != event.id
-                            && event_teacher_ids(other).contains(&teacher_id)
-                            && normalize_subject(&other.area) == subject
-                    })
-                    .count() as u32;
-                if count + 1 > limit.max_per_week {
-                    issues.push(issue(
-                        "teacher-limit",
-                        "Teacher/subject weekly limit would be exceeded",
                     ));
                 }
             }
@@ -608,33 +631,34 @@ pub fn suggest_free_slots(
                     && rule.day_index == candidate.day_index
                     && intervals_overlap(&candidate.start, &candidate.end, &rule.start, &rule.end)
             });
-            let subject_blocked = subject_windows
-                .iter()
-                .filter(|rule| {
-                    normalize_subject(&rule.area) == normalize_subject(&candidate.area)
-                        && rule.day_index == candidate.day_index
-                })
-                .any(|rule| {
-                    rule.mode == WindowMode::Forbid
-                        && intervals_overlap(
-                            &candidate.start,
-                            &candidate.end,
-                            &rule.start,
-                            &rule.end,
-                        )
-                });
-            let allows: Vec<_> = subject_windows
-                .iter()
-                .filter(|rule| {
-                    normalize_subject(&rule.area) == normalize_subject(&candidate.area)
-                        && rule.day_index == candidate.day_index
-                        && rule.mode == WindowMode::Allow
-                })
-                .collect();
-            let outside_allow = !allows.is_empty()
-                && !allows
+            let candidate_subjects = event_subject_names(&candidate);
+            let subject_blocked = subject_windows.iter().any(|rule| {
+                candidate_subjects
                     .iter()
-                    .any(|rule| encloses(&candidate.start, &candidate.end, &rule.start, &rule.end));
+                    .any(|subject| normalize_subject(subject) == normalize_subject(&rule.area))
+                    && rule.day_index == candidate.day_index
+                    && rule.mode == WindowMode::Forbid
+                    && intervals_overlap(
+                        &candidate.start,
+                        &candidate.end,
+                        &rule.start,
+                        &rule.end,
+                    )
+            });
+            let outside_allow = candidate_subjects.iter().any(|subject| {
+                let allows: Vec<_> = subject_windows
+                    .iter()
+                    .filter(|rule| {
+                        normalize_subject(&rule.area) == normalize_subject(subject)
+                            && rule.day_index == candidate.day_index
+                            && rule.mode == WindowMode::Allow
+                    })
+                    .collect();
+                !allows.is_empty()
+                    && !allows
+                        .iter()
+                        .any(|rule| encloses(&candidate.start, &candidate.end, &rule.start, &rule.end))
+            });
             if !conflict && !teacher_blocked && !subject_blocked && !outside_allow {
                 suggestions.push(FreeSlot {
                     day_index: day_index as u32,
@@ -673,6 +697,7 @@ mod tests {
             teacher_id: Some("t1".into()),
             teacher_ids: vec!["t1".into()],
             area: "Math".into(),
+            subjects: vec![],
             room_id: Some("r1".into()),
             color: "#2d8cff".into(),
             class_size: Some(20),
@@ -683,6 +708,34 @@ mod tests {
     fn overlap_is_strict_and_adjacent_is_not_overlap() {
         assert!(intervals_overlap("09:00", "10:00", "09:30", "10:30"));
         assert!(!intervals_overlap("09:00", "10:00", "10:00", "11:00"));
+    }
+
+    #[test]
+    fn validates_time_windows_for_every_selected_subject() {
+        let mut candidate = event("candidate", 0, "09:00", "10:00");
+        candidate.subjects = vec!["Math".into(), "Science".into()];
+        let windows = vec![SubjectWindow {
+            id: "science-window".into(),
+            area: "Science".into(),
+            day_index: 0,
+            start: "09:00".into(),
+            end: "10:00".into(),
+            mode: WindowMode::Forbid,
+            note: None,
+        }];
+        let switches = LimitSwitches {
+            teacher_limits: false,
+            room_limits: false,
+        };
+        let issues = validate_event(
+            &candidate,
+            &[],
+            &[],
+            &[],
+            &EventValidationRules::new(&[], &windows, &[], &[], &switches),
+        );
+
+        assert!(issues.iter().any(|issue| issue.code == "subject-window"));
     }
 
     #[test]

@@ -138,6 +138,8 @@ impl SqliteRepository {
                 .execute(&mut *tx).await?;
             sqlx::query("INSERT OR IGNORE INTO event_teachers(event_id,teacher_id,position,is_primary) VALUES ('sample-biology','t-3',0,1)")
                 .execute(&mut *tx).await?;
+            sqlx::query("INSERT OR IGNORE INTO event_subjects(event_id,subject_id,position) SELECT e.id,s.id,0 FROM events e JOIN subjects s ON lower(trim(s.name))=lower(trim(e.area))")
+                .execute(&mut *tx).await?;
         }
         tx.commit().await?;
         self.ensure_default_settings().await
@@ -226,6 +228,12 @@ impl SqliteRepository {
                 .bind(area.trim())
                 .execute(&mut *tx)
                 .await?;
+            let subject_id: String = sqlx::query_scalar(
+                "SELECT id FROM subjects WHERE lower(trim(name))=lower(trim(?1))",
+            )
+            .bind(area.trim())
+            .fetch_one(&mut *tx)
+            .await?;
             sqlx::query("INSERT OR IGNORE INTO teacher_subjects(teacher_id,subject_id,position) VALUES (?1,?2,?3)")
                 .bind(&teacher.id).bind(&subject_id).bind(position as i64).execute(&mut *tx).await?;
         }
@@ -265,6 +273,98 @@ impl SqliteRepository {
             .collect())
     }
 
+    pub async fn save_subject(&self, name: &str) -> StorageResult<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(StorageError::Backup(
+                "subject name cannot be empty".into(),
+            ));
+        }
+        let id = format!("subject-{}", normalize_subject(name));
+        sqlx::query("INSERT OR IGNORE INTO subjects(id,name,display_order) VALUES (?1,?2,(SELECT COUNT(*) FROM subjects))")
+            .bind(id)
+            .bind(name)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn rename_subject(&self, old_name: &str, new_name: &str) -> StorageResult<()> {
+        let old_name = old_name.trim();
+        let new_name = new_name.trim();
+        if old_name.is_empty() || new_name.is_empty() {
+            return Err(StorageError::Backup(
+                "subject name cannot be empty".into(),
+            ));
+        }
+        let mut tx = self.pool.begin().await?;
+        let result = sqlx::query("UPDATE subjects SET name=?1 WHERE lower(trim(name))=lower(trim(?2))")
+            .bind(new_name)
+            .bind(old_name)
+            .execute(&mut *tx)
+            .await?;
+        if result.rows_affected() == 0 {
+            tx.rollback().await?;
+            return Err(StorageError::Backup(format!(
+                "subject '{old_name}' was not found"
+            )));
+        }
+        for table in [
+            "events",
+            "room_subject_limits",
+            "teacher_subject_limits",
+            "subject_time_windows",
+        ] {
+            let query = format!(
+                "UPDATE {table} SET area=?1 WHERE lower(trim(area))=lower(trim(?2))"
+            );
+            sqlx::query(&query)
+                .bind(new_name)
+                .bind(old_name)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn delete_subject(&self, name: &str) -> StorageResult<()> {
+        let mut tx = self.pool.begin().await?;
+        let subject_id: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM subjects WHERE lower(trim(name))=lower(trim(?1))",
+        )
+        .bind(name.trim())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(subject_id) = subject_id else {
+            tx.rollback().await?;
+            return Ok(());
+        };
+        sqlx::query("DELETE FROM subjects WHERE id=?1")
+            .bind(subject_id)
+            .execute(&mut *tx)
+            .await?;
+        for table in [
+            "room_subject_limits",
+            "teacher_subject_limits",
+            "subject_time_windows",
+        ] {
+            let query = format!(
+                "DELETE FROM {table} WHERE lower(trim(area))=lower(trim(?1))"
+            );
+            sqlx::query(&query)
+                .bind(name.trim())
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::query("UPDATE events SET area=COALESCE((SELECT s.name FROM event_subjects es JOIN subjects s ON s.id=es.subject_id WHERE es.event_id=events.id ORDER BY es.position LIMIT 1),'') WHERE lower(trim(area))=lower(trim(?1))")
+            .bind(name.trim())
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn save_room(&self, room: &Room) -> StorageResult<()> {
         sqlx::query("INSERT INTO rooms(id,name,capacity,display_order) VALUES (?1,?2,?3,(SELECT COUNT(*) FROM rooms)) ON CONFLICT(id) DO UPDATE SET name=excluded.name,capacity=excluded.capacity")
             .bind(&room.id).bind(&room.name).bind(room.capacity.map(|v| v as i64))
@@ -302,6 +402,19 @@ impl SqliteRepository {
             .filter_map(|row| row.try_get("teacher_id").ok())
             .collect();
             let primary: Option<String> = row.try_get("primary_teacher_id")?;
+            let mut subjects: Vec<String> = sqlx::query(
+                "SELECT s.name FROM event_subjects es JOIN subjects s ON s.id=es.subject_id WHERE es.event_id=?1 ORDER BY es.position,s.name",
+            )
+            .bind(&id)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .filter_map(|row| row.try_get("name").ok())
+            .collect();
+            let area: String = row.try_get("area")?;
+            if subjects.is_empty() && !area.trim().is_empty() {
+                subjects.push(area.clone());
+            }
             events.push(Event {
                 id,
                 title: row.try_get("title")?,
@@ -310,7 +423,8 @@ impl SqliteRepository {
                 end: row.try_get("end_time")?,
                 teacher_id: primary.clone(),
                 teacher_ids,
-                area: row.try_get("area")?,
+                area,
+                subjects,
                 room_id: row.try_get("room_id")?,
                 color: row.try_get("color")?,
                 class_size: row
@@ -330,10 +444,40 @@ impl SqliteRepository {
             .clone()
             .filter(|id| !id.is_empty())
             .or_else(|| event.teacher_ids.first().cloned());
+        let subjects = event_subject_names(event);
+        let area = subjects.first().copied().unwrap_or_default();
         sqlx::query("INSERT INTO events(id,title,day_index,start_time,end_time,area,room_id,primary_teacher_id,color,class_size) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) ON CONFLICT(id) DO UPDATE SET title=excluded.title,day_index=excluded.day_index,start_time=excluded.start_time,end_time=excluded.end_time,area=excluded.area,room_id=excluded.room_id,primary_teacher_id=excluded.primary_teacher_id,color=excluded.color,class_size=excluded.class_size")
             .bind(&event.id).bind(&event.title).bind(event.day_index as i64).bind(&event.start).bind(&event.end)
-            .bind(&event.area).bind(&event.room_id).bind(&primary).bind(&event.color)
+            .bind(area).bind(&event.room_id).bind(&primary).bind(&event.color)
             .bind(event.class_size.map(|v| v as i64)).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM event_subjects WHERE event_id=?1")
+            .bind(&event.id)
+            .execute(&mut *tx)
+            .await?;
+        for (position, subject) in subjects.iter().enumerate() {
+            let subject = subject.trim();
+            if subject.is_empty() {
+                continue;
+            }
+            let subject_id = format!("subject-{}", normalize_subject(subject));
+            sqlx::query("INSERT OR IGNORE INTO subjects(id,name) VALUES (?1,?2)")
+                .bind(&subject_id)
+                .bind(subject)
+                .execute(&mut *tx)
+                .await?;
+            let subject_id: String = sqlx::query_scalar(
+                "SELECT id FROM subjects WHERE lower(trim(name))=lower(trim(?1))",
+            )
+            .bind(subject)
+            .fetch_one(&mut *tx)
+            .await?;
+            sqlx::query("INSERT OR IGNORE INTO event_subjects(event_id,subject_id,position) VALUES (?1,?2,?3)")
+                .bind(&event.id)
+                .bind(&subject_id)
+                .bind(position as i64)
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query("DELETE FROM event_teachers WHERE event_id=?1")
             .bind(&event.id)
             .execute(&mut *tx)
@@ -505,6 +649,22 @@ impl SqliteRepository {
         Ok(())
     }
 
+    pub async fn get_local_profile(&self) -> StorageResult<Option<LocalProfile>> {
+        let row = sqlx::query("SELECT name,email,created_at FROM local_profile WHERE id=1")
+            .fetch_optional(&self.pool)
+            .await?;
+        if let Some(row) = row {
+            Ok(Some(LocalProfile {
+                name: row.try_get("name")?,
+                email: row.try_get("email")?,
+                password: None,
+                created_at: row.try_get("created_at")?,
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
     pub async fn get_time_constraints(
         &self,
     ) -> StorageResult<(Vec<TeacherUnavailability>, Vec<SubjectWindow>)> {
@@ -580,6 +740,7 @@ impl SqliteRepository {
         Ok(AppSnapshot {
             format_version: 2,
             exported_at: Some(chrono::Utc::now()),
+            local_profile: self.get_local_profile().await?,
             teachers: self.list_teachers().await?,
             rooms: self.list_rooms().await?,
             events: self.list_events().await?,
@@ -633,6 +794,9 @@ impl SqliteRepository {
         sqlx::query("DELETE FROM teacher_subjects")
             .execute(&mut *tx)
             .await?;
+        sqlx::query("DELETE FROM subjects")
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM teachers")
             .execute(&mut *tx)
             .await?;
@@ -679,7 +843,40 @@ impl SqliteRepository {
                 .execute(&mut *tx)
                 .await?;
         }
-        for (position, subject) in snapshot.subjects.iter().enumerate() {
+        let catalog_subjects = snapshot
+            .subjects
+            .iter()
+            .cloned()
+            .chain(
+                snapshot
+                    .teachers
+                    .iter()
+                    .flat_map(|teacher| teacher.areas.iter().cloned()),
+            )
+            .chain(snapshot.events.iter().flat_map(|event| {
+                event_subject_names(event)
+                    .into_iter()
+                    .map(str::to_string)
+            }))
+            .chain(
+                snapshot
+                    .constraints
+                    .iter()
+                    .map(|limit| limit.area.clone()),
+            )
+            .chain(
+                snapshot
+                    .teacher_constraints
+                    .iter()
+                    .map(|limit| limit.area.clone()),
+            )
+            .chain(
+                snapshot
+                    .subject_windows
+                    .iter()
+                    .map(|window| window.area.clone()),
+            );
+        for (position, subject) in catalog_subjects.enumerate() {
             let name = subject.trim();
             if name.is_empty() {
                 continue;
@@ -745,6 +942,9 @@ impl SqliteRepository {
         }
         if let Some(preset) = &snapshot.preset {
             self.set_setting("tt_preset", preset).await?;
+        }
+        if let Some(profile) = &snapshot.local_profile {
+            self.save_local_profile(&profile.name, &profile.email).await?;
         }
         Ok(warnings)
     }

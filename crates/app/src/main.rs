@@ -16,7 +16,41 @@ enum View {
     Timetable,
     Teachers,
     Rooms,
+    Subjects,
+    Database,
     Settings,
+}
+
+#[derive(Clone, Copy)]
+struct AppSignals {
+    subjects: Signal<Vec<String>>,
+    teachers: Signal<Vec<Teacher>>,
+    rooms: Signal<Vec<Room>>,
+    events: Signal<Vec<TimetableEvent>>,
+    breaks: Signal<Vec<Break>>,
+    room_limits: Signal<Vec<RoomSubjectLimit>>,
+    teacher_limits: Signal<Vec<TeacherSubjectLimit>>,
+    teacher_rules: Signal<Vec<TeacherUnavailability>>,
+    subject_windows: Signal<Vec<SubjectWindow>>,
+    config: Signal<TimetableConfig>,
+    theme: Signal<ThemeOptions>,
+    limits: Signal<LimitSwitches>,
+    free_slots: Signal<bool>,
+    room_filter: Signal<Vec<String>>,
+    subject_filter: Signal<Vec<String>>,
+    parked_event_ids: Signal<Vec<String>>,
+}
+
+#[derive(Clone, Copy)]
+struct EventMoveSignals {
+    events: Signal<Vec<TimetableEvent>>,
+    teachers: Signal<Vec<Teacher>>,
+    rooms: Signal<Vec<Room>>,
+    room_limits: Signal<Vec<RoomSubjectLimit>>,
+    teacher_limits: Signal<Vec<TeacherSubjectLimit>>,
+    teacher_rules: Signal<Vec<TeacherUnavailability>>,
+    subject_windows: Signal<Vec<SubjectWindow>>,
+    limits: Signal<LimitSwitches>,
 }
 
 fn main() {
@@ -30,6 +64,7 @@ fn App() -> Element {
     let mut view = use_signal(|| View::Timetable);
     let mut teachers = use_signal(Vec::<Teacher>::new);
     let mut rooms = use_signal(Vec::<Room>::new);
+    let mut subjects = use_signal(Vec::<String>::new);
     let mut events = use_signal(Vec::<TimetableEvent>::new);
     let mut breaks = use_signal(Vec::<Break>::new);
     let mut room_limits = use_signal(Vec::<RoomSubjectLimit>::new);
@@ -43,6 +78,25 @@ fn App() -> Element {
     let mut message = use_signal(String::new);
     let mut room_filter = use_signal(Vec::<String>::new);
     let mut subject_filter = use_signal(Vec::<String>::new);
+    let parked_event_ids = use_signal(Vec::<String>::new);
+    let app_signals = AppSignals {
+        subjects,
+        teachers,
+        rooms,
+        events,
+        breaks,
+        room_limits,
+        teacher_limits,
+        teacher_rules,
+        subject_windows,
+        config,
+        theme,
+        limits,
+        free_slots,
+        room_filter,
+        subject_filter,
+        parked_event_ids,
+    };
     #[cfg(target_arch = "wasm32")]
     let mut browser_ready = use_signal(|| false);
 
@@ -60,6 +114,9 @@ fn App() -> Element {
                     }
                     if let Ok(value) = repo.list_rooms().await {
                         rooms.set(value);
+                    }
+                    if let Ok(value) = repo.list_subjects().await {
+                        subjects.set(value);
                     }
                     if let Ok(value) = repo.list_events().await {
                         events.set(value);
@@ -115,6 +172,7 @@ fn App() -> Element {
                 let snapshot = browser::load_snapshot().await;
                 teachers.set(snapshot.teachers);
                 rooms.set(snapshot.rooms);
+                subjects.set(snapshot.subjects);
                 events.set(snapshot.events);
                 breaks.set(snapshot.breaks);
                 room_limits.set(snapshot.room_limits);
@@ -139,6 +197,7 @@ fn App() -> Element {
             return;
         }
         let snapshot = browser::BrowserSnapshot {
+            subjects: subjects.read().clone(),
             teachers: teachers.read().clone(),
             rooms: rooms.read().clone(),
             events: events.read().clone(),
@@ -173,6 +232,8 @@ fn App() -> Element {
                     button { class: if *view.read() == View::Timetable { "nav-item active" } else { "nav-item" }, onclick: move |_| view.set(View::Timetable), "Weekly timetable" }
                     button { class: if *view.read() == View::Teachers { "nav-item active" } else { "nav-item" }, onclick: move |_| view.set(View::Teachers), "Teachers" }
                     button { class: if *view.read() == View::Rooms { "nav-item active" } else { "nav-item" }, onclick: move |_| view.set(View::Rooms), "Rooms" }
+                    button { class: if *view.read() == View::Subjects { "nav-item active" } else { "nav-item" }, onclick: move |_| view.set(View::Subjects), "Subjects" }
+                    button { class: if *view.read() == View::Database { "nav-item active" } else { "nav-item" }, onclick: move |_| view.set(View::Database), "Database editor" }
                     button { class: if *view.read() == View::Settings { "nav-item active" } else { "nav-item" }, onclick: move |_| view.set(View::Settings), "Settings" }
                 }
             }
@@ -182,6 +243,8 @@ fn App() -> Element {
                         View::Timetable => "Weekly timetable",
                         View::Teachers => "Teachers",
                         View::Rooms => "Rooms",
+                        View::Subjects => "Subjects",
+                        View::Database => "Database editor",
                         View::Settings => "Settings",
                     } }
                     if !message.read().is_empty() {
@@ -193,6 +256,8 @@ fn App() -> Element {
                         View::Timetable => rsx!(TimetableView {
                             teachers: teachers,
                             rooms: rooms,
+                            subjects: subjects,
+                            parked_event_ids: parked_event_ids,
                             events: events,
                             breaks: breaks,
                             room_limits: room_limits,
@@ -208,9 +273,24 @@ fn App() -> Element {
                         }),
                         View::Teachers => rsx!(TeachersView {
                             teachers: teachers,
+                            subjects: subjects,
                             message: message,
                         }),
                         View::Rooms => rsx!(RoomsView { rooms: rooms, events: events, message: message }),
+                        View::Subjects => rsx!(SubjectsView {
+                            subjects: subjects,
+                            teachers: teachers,
+                            events: events,
+                            room_limits: room_limits,
+                            teacher_limits: teacher_limits,
+                            subject_windows: subject_windows,
+                            subject_filter: subject_filter,
+                            message: message,
+                        }),
+                        View::Database => rsx!(DatabaseModelsView {
+                            state: app_signals,
+                            message: message,
+                        }),
                         View::Settings => rsx!(SettingsView {
                             config: config,
                             theme: theme,
@@ -237,6 +317,8 @@ fn App() -> Element {
 fn TimetableView(
     mut teachers: Signal<Vec<Teacher>>,
     mut rooms: Signal<Vec<Room>>,
+    subjects: Signal<Vec<String>>,
+    mut parked_event_ids: Signal<Vec<String>>,
     mut events: Signal<Vec<TimetableEvent>>,
     mut breaks: Signal<Vec<Break>>,
     room_limits: Signal<Vec<RoomSubjectLimit>>,
@@ -250,6 +332,16 @@ fn TimetableView(
     mut message: Signal<String>,
     free_slots: Signal<bool>,
 ) -> Element {
+    let move_state = EventMoveSignals {
+        events,
+        teachers,
+        rooms,
+        room_limits,
+        teacher_limits,
+        teacher_rules,
+        subject_windows,
+        limits,
+    };
     let mut selected_event = use_signal(|| Option::<TimetableEvent>::None);
     let mut editor_open = use_signal(|| false);
     let mut draft = use_signal(|| TimetableEvent {
@@ -261,12 +353,25 @@ fn TimetableView(
         teacher_id: None,
         teacher_ids: Vec::new(),
         area: String::new(),
+        subjects: Vec::new(),
         room_id: None,
         color: "#2D8CFF".into(),
         class_size: None,
     });
     let mut search = use_signal(String::new);
     let mut suggestions = use_signal(Vec::<FreeSlot>::new);
+    let mut dragged_event = use_signal(|| Option::<String>::None);
+    let time_slots = timetable_time_slots(&config.read(), &events.read());
+    let lesson_subject_options = if let Some(teacher_id) = draft.read().teacher_id.clone() {
+        teachers
+            .read()
+            .iter()
+            .find(|teacher| teacher.id == teacher_id)
+            .map(|teacher| teacher.areas.clone())
+            .unwrap_or_else(|| subjects.read().clone())
+    } else {
+        subjects.read().clone()
+    };
 
     let visible_events = events
         .read()
@@ -279,17 +384,22 @@ fn TimetableView(
                     .is_some_and(|id| room_filter.read().contains(id)))
                 && (subject_filter.read().is_empty()
                     || subject_filter.read().iter().any(|subject| {
-                        normalize_subject(subject) == normalize_subject(&event.area)
+                        event_subject_names(event)
+                            .iter()
+                            .any(|event_subject| normalize_subject(subject) == normalize_subject(event_subject))
                     }))
-                && search.read().is_empty()
-                || event
-                    .title
-                    .to_lowercase()
-                    .contains(&search.read().to_lowercase())
-                || event
-                    .area
-                    .to_lowercase()
-                    .contains(&search.read().to_lowercase())
+                && (search.read().is_empty()
+                    || event
+                        .title
+                        .to_lowercase()
+                        .contains(&search.read().to_lowercase())
+                    || event
+                        .area
+                        .to_lowercase()
+                        .contains(&search.read().to_lowercase())
+                    || event_subject_names(event)
+                        .iter()
+                        .any(|subject| subject.to_lowercase().contains(&search.read().to_lowercase())))
         })
         .cloned()
         .collect::<Vec<_>>();
@@ -312,16 +422,17 @@ fn TimetableView(
                     subject_filter.set(if value.is_empty() { Vec::new() } else { vec![value] });
                 },
                 option { value: "", "All subjects" }
-                for subject in subjects_from(events.read().as_slice(), teachers.read().as_slice()) { option { value: "{subject}", "{subject}" } }
+                for subject in subjects.read().iter() { option { value: "{subject}", "{subject}" } }
             }
             button { class: "button primary", onclick: move |_| {
                 draft.set(TimetableEvent { id:new_id(), title:String::new(), day_index:0, start:"08:00".into(), end:"08:30".into(),
-                    teacher_id: None, teacher_ids:Vec::new(), area:String::new(), room_id:None, color:"#2D8CFF".into(), class_size:None });
+                    teacher_id: None, teacher_ids:Vec::new(), area:String::new(), subjects:Vec::new(), room_id:None, color:"#2D8CFF".into(), class_size:None });
                 selected_event.set(None);
                 suggestions.set(Vec::new());
                 editor_open.set(true);
             }, "+ Add lesson" }
         }
+        p { class:"database-note", "Drag lesson cards to another room, day, or time. Drop them in the temporary tray below to park them while rearranging." }
         div { class: "grid-card",
             div { class: "timetable-grid",
                 div { class: "corner" }
@@ -329,28 +440,123 @@ fn TimetableView(
                 for room in rooms.read().to_vec() {
                     div { class: "room-label", strong { "{room.name}" } if let Some(capacity) = room.capacity { small { "{capacity} seats" } } }
                     for day_index in 0..config.read().days.len() {
-                        div { class: "slot", onclick: {
-                            let room_id = room.id.clone();
-                            move |_| {
-                                draft.set(TimetableEvent { id:new_id(), title:String::new(), day_index:day_index as u32, start:"08:00".into(), end:"08:30".into(),
-                                    teacher_id:None, teacher_ids:Vec::new(), area:String::new(), room_id:Some(room_id.clone()), color:"#2D8CFF".into(), class_size:None });
-                                selected_event.set(None);
-                                editor_open.set(true);
-                            }
-                        },
-                            for event in visible_events
-                                .iter()
-                                .filter(|e| e.day_index as usize == day_index && e.room_id.as_deref()==Some(room.id.as_str()))
-                                .cloned()
-                            {
-                                button { class: "event-card", onclick: move |_| {
-                                    selected_event.set(Some(event.clone()));
-                                    draft.set(event.clone());
-                                    editor_open.set(true);
-                                }, strong { "{event.title}" } small { "{event.start}–{event.end}" } }
+                        div { class: "day-track",
+                            for slot_time in time_slots.iter().cloned() {
+                                div {
+                                    class: "time-slot",
+                                    onclick: {
+                                        let room_id = room.id.clone();
+                                        let start_time = slot_time.clone();
+                                        let day = day_index as u32;
+                                        move |_| {
+                                            let start_minutes = to_minutes(&start_time).unwrap_or(480);
+                                            draft.set(TimetableEvent {
+                                                id:new_id(), title:String::new(), day_index:day,
+                                                start:start_time.clone(),
+                                                end:format_minutes(start_minutes.saturating_add(30).min(24 * 60)),
+                                                teacher_id:None, teacher_ids:Vec::new(),
+                                                area:String::new(), subjects:Vec::new(),
+                                                room_id:Some(room_id.clone()), color:"#2D8CFF".into(), class_size:None,
+                                            });
+                                            selected_event.set(None);
+                                            suggestions.set(Vec::new());
+                                            editor_open.set(true);
+                                        }
+                                    },
+                                    ondragover: move |e| e.prevent_default(),
+                                    ondrop: {
+                                        let room_id = room.id.clone();
+                                        let start_time = slot_time.clone();
+                                        let day = day_index as u32;
+                                        move |e| {
+                                            e.prevent_default();
+                                            if let Some(event_id) = dragged_event.read().clone() {
+                                                if move_event_to_grid(
+                                                    &event_id, day, room_id.clone(), start_time.clone(),
+                                                    move_state, message,
+                                                ) {
+                                                    parked_event_ids.write().retain(|id| id != &event_id);
+                                                }
+                                            }
+                                        }
+                                    },
+                                    small { class:"time-label", "{slot_time}" }
+                                    for event in visible_events.iter().filter(|event| {
+                                        !parked_event_ids.read().contains(&event.id)
+                                            && event.day_index as usize == day_index
+                                            && event.room_id.as_deref() == Some(room.id.as_str())
+                                            && event.start == slot_time
+                                    }).cloned() {
+                                        button {
+                                            class:"event-card",
+                                            draggable:"true",
+                                            ondragstart: {
+                                                let event_id = event.id.clone();
+                                                move |_| dragged_event.set(Some(event_id.clone()))
+                                            },
+                                            ondragend: move |_| dragged_event.set(None),
+                                            onclick: {
+                                                let selected = event.clone();
+                                                move |e| {
+                                                    e.stop_propagation();
+                                                    selected_event.set(Some(selected.clone()));
+                                                    draft.set(selected.clone());
+                                                    editor_open.set(true);
+                                                }
+                                            },
+                                            strong { "{event.title}" }
+                                            small { "{event.start}–{event.end}" }
+                                            small { "{event_subject_names(&event).join(\", \")}" }
+                                        }
+                                    }
+                                }
                             }
                         }
-
+                    }
+                }
+            }
+        }
+        section { class:"parking-tray",
+            div { class:"tray-heading",
+                h2 { "Temporary lesson tray" }
+                small { "Park lessons here while rearranging. They keep their saved timetable position until dropped back onto the grid." }
+            }
+            div {
+                class:"tray-drop-zone",
+                ondragover: move |e| e.prevent_default(),
+                ondrop: move |e| {
+                    e.prevent_default();
+                    if let Some(event_id) = dragged_event.read().clone() {
+                        if !parked_event_ids.read().contains(&event_id) {
+                            parked_event_ids.write().push(event_id);
+                            message.set("Lesson parked temporarily; saved timetable unchanged".into());
+                        }
+                    }
+                },
+                if parked_event_ids.read().is_empty() {
+                    div { class:"empty-state", "Drop a lesson here to park it temporarily." }
+                } else {
+                    for event in events.read().iter().filter(|event| parked_event_ids.read().contains(&event.id)).cloned() {
+                        button {
+                            class:"event-card",
+                            draggable:"true",
+                            ondragstart: {
+                                let event_id = event.id.clone();
+                                move |_| dragged_event.set(Some(event_id.clone()))
+                            },
+                            ondragend: move |_| dragged_event.set(None),
+                            onclick: {
+                                let selected = event.clone();
+                                move |e| {
+                                    e.stop_propagation();
+                                    selected_event.set(Some(selected.clone()));
+                                    draft.set(selected.clone());
+                                    editor_open.set(true);
+                                }
+                            },
+                            strong { "{event.title}" }
+                            small { "Saved at day {event.day_index + 1}, {event.start}–{event.end}" }
+                        }
                     }
                 }
             }
@@ -361,11 +567,47 @@ fn TimetableView(
                     h2 { if selected_event.read().is_some() { "Edit lesson" } else { "Add lesson" } }
                     div { class: "form-grid",
                         label { "Title", input { class:"field", value:"{draft.read().title}", oninput: move |e| draft.write().title=e.value() } }
-                        label { "Subject", input { class:"field", value:"{draft.read().area}", oninput: move |e| draft.write().area=e.value() } }
+                        label { "Subjects",
+                            div { class:"subject-options",
+                                for subject in lesson_subject_options.iter().cloned() {
+                                    label { class:"switch-row",
+                                        input { r#type:"checkbox", checked:draft.read().subjects.contains(&subject) || (draft.read().subjects.is_empty() && normalize_subject(&draft.read().area) == normalize_subject(&subject)), onchange: {
+                                            let subject_name = subject.clone();
+                                            move |e| {
+                                                let mut selected = draft.read().subjects.clone();
+                                                if e.checked() {
+                                                    if !selected.contains(&subject_name) { selected.push(subject_name.clone()); }
+                                                } else {
+                                                    selected.retain(|name| name != &subject_name);
+                                                }
+                                                let mut draft = draft.write();
+                                                draft.subjects = selected;
+                                                draft.area = draft.subjects.first().cloned().unwrap_or_default();
+                                            }
+                                        } }
+                                        "{subject}"
+                                    }
+                                }
+                                if subjects.read().is_empty() { small { "Add subjects first in Subjects." } }
+                            }
+                        }
                         label { "Day", input { class:"field", r#type:"number", min:"0", max:"6", value:"{draft.read().day_index}", oninput: move |e| if let Ok(v)=e.value().parse(){ draft.write().day_index=v; } } }
                         label { "Start", input { class:"field", r#type:"time", value:"{draft.read().start}", oninput: move |e| draft.write().start=e.value() } }
                         label { "End", input { class:"field", r#type:"time", value:"{draft.read().end}", oninput: move |e| draft.write().end=e.value() } }
-                        label { "Teacher", select { class:"field", onchange: move |e| draft.write().teacher_id=(!e.value().is_empty()).then(||e.value()),
+                        label { "Teacher", select { class:"field", value:draft.read().teacher_id.clone().unwrap_or_default(), onchange: move |e| {
+                            let selected = e.value();
+                            let mut value = draft.read().clone();
+                            value.teacher_id = (!selected.is_empty()).then_some(selected.clone());
+                            if !selected.is_empty() {
+                                let allowed = teachers.read().iter()
+                                    .find(|teacher| teacher.id == selected)
+                                    .map(|teacher| teacher.areas.clone())
+                                    .unwrap_or_default();
+                                value.subjects.retain(|subject| allowed.contains(subject));
+                                value.area = value.subjects.first().cloned().unwrap_or_default();
+                            }
+                            draft.set(value);
+                        },
                             option { value:"", "Unassigned" }
                             for teacher in teachers.read().iter() { option { value:"{teacher.id}", "{teacher.name}" } }
                         } }
@@ -378,7 +620,7 @@ fn TimetableView(
                     if *free_slots.read() {
                         button { class:"button", onclick: move |_| {
                             let mut template=draft.read().clone();
-                            if template.title.trim().is_empty() { template.title=template.area.clone(); }
+                            if template.title.trim().is_empty() { template.title=event_subject_names(&template).join(", "); }
                             let slots=suggest_free_slots(&config.read(), config.read().lesson_duration_min, &template, &events.read(), &breaks.read(), &teacher_rules.read(), &subject_windows.read());
                             suggestions.set(slots);
                         }, "Suggest free times" }
@@ -432,6 +674,7 @@ fn TimetableView(
                             button { class:"button danger", onclick: move |_| {
                                 let id=draft.read().id.clone();
                                 events.write().retain(|event|event.id!=id);
+                                parked_event_ids.write().retain(|parked_id| parked_id != &id);
                                 #[cfg(not(target_arch="wasm32"))] save_event_delete(&id);
                                 message.set("Lesson deleted".into());
                                 editor_open.set(false);
@@ -440,7 +683,11 @@ fn TimetableView(
                         button { class:"button", onclick: move |_| editor_open.set(false), "Cancel" }
                         button { class:"button primary", onclick: move |_| {
                             let mut value=draft.read().clone();
-                            if value.title.trim().is_empty(){value.title=value.area.clone();}
+                            if value.subjects.is_empty() && !value.area.trim().is_empty() {
+                                value.subjects.push(value.area.clone());
+                            }
+                            value.area=value.subjects.first().cloned().unwrap_or_default();
+                            if value.title.trim().is_empty(){value.title=value.subjects.join(", ");}
                             let issues=validate_event_for_ui(
                                 &value,
                                 &events.read(),
@@ -474,38 +721,255 @@ fn TimetableView(
 }
 
 #[component]
-fn TeachersView(mut teachers: Signal<Vec<Teacher>>, mut message: Signal<String>) -> Element {
+fn TeachersView(
+    mut teachers: Signal<Vec<Teacher>>,
+    subjects: Signal<Vec<String>>,
+    mut message: Signal<String>,
+) -> Element {
     let mut name = use_signal(String::new);
-    let mut areas = use_signal(String::new);
+    let mut selected_subjects = use_signal(Vec::<String>::new);
+    let mut editing_id = use_signal(|| Option::<String>::None);
+    let available_subjects = subjects.read().clone();
     rsx! {
         div { class:"toolbar",
             input { class:"field", placeholder:"Teacher name", value:"{name}", oninput: move |e| name.set(e.value()) }
-            input { class:"field", placeholder:"Subjects (comma separated)", value:"{areas}", oninput: move |e| areas.set(e.value()) }
+            div { class:"subject-options", aria_label:"Select subjects taught",
+                for subject in available_subjects.iter().cloned() {
+                    label { class:"switch-row",
+                        input { r#type:"checkbox", checked:selected_subjects.read().contains(&subject), onchange: {
+                            let subject_name = subject.clone();
+                            move |e| {
+                                let mut selected = selected_subjects.read().clone();
+                                if e.checked() {
+                                    if !selected.contains(&subject_name) { selected.push(subject_name.clone()); }
+                                } else {
+                                    selected.retain(|name| name != &subject_name);
+                                }
+                                selected_subjects.set(selected);
+                            }
+                        } }
+                        "{subject}"
+                    }
+                }
+                if available_subjects.is_empty() {
+                    small { "Add subjects first in Subjects." }
+                }
+            }
             button { class:"button primary", onclick: move |_| {
                 let value=name.read().trim().to_string();
                 if value.is_empty(){ message.set("Teacher name is required".into()); return; }
-                let teacher=Teacher{id:new_id(),name:value,areas:areas.read().split(',').map(|s|s.trim()).filter(|s|!s.is_empty()).map(str::to_string).collect(),color:"#2D8CFF".into()};
-                teachers.write().push(teacher.clone());
+                let id = editing_id.read().clone();
+                let color = id
+                    .as_ref()
+                    .and_then(|id| teachers.read().iter().find(|teacher| &teacher.id == id))
+                    .map(|teacher| teacher.color.clone())
+                    .unwrap_or_else(|| "#2D8CFF".into());
+                let teacher=Teacher{id:id.unwrap_or_else(new_id),name:value,areas:selected_subjects.read().clone(),color};
+                if let Some(index)=teachers.read().iter().position(|item|item.id==teacher.id) {
+                    teachers.write()[index]=teacher.clone();
+                } else {
+                    teachers.write().push(teacher.clone());
+                }
                 #[cfg(not(target_arch="wasm32"))] save_teacher(&teacher);
-                name.set(String::new()); areas.set(String::new());
-                message.set("Teacher added".into());
-            }, "Add teacher" }
+                name.set(String::new()); selected_subjects.set(Vec::new()); editing_id.set(None);
+                message.set("Teacher saved".into());
+            }, if editing_id.read().is_some() { "Save teacher" } else { "Add teacher" } }
         }
         div { class:"card-list",
             for teacher in teachers.read().to_vec() {
                 div { class:"resource-card",
                     div { class:"avatar", style:"background:{teacher.color}", "{teacher.name.chars().next().unwrap_or('?')}" }
                     div { class:"resource-main", strong { "{teacher.name}" } small { "{teacher.areas.join(\", \")}" } }
-                    button { class:"button danger", onclick: move |_| {
-                        let id=teacher.id.clone();
-                        teachers.write().retain(|item|item.id!=id);
-                        #[cfg(not(target_arch="wasm32"))] delete_teacher(&id);
-                        message.set("Teacher deleted; lesson assignments were cleared".into());
+                    button { class:"button", onclick: {
+                        let teacher_to_edit = teacher.clone();
+                        move |_| {
+                            name.set(teacher_to_edit.name.clone());
+                            selected_subjects.set(teacher_to_edit.areas.clone());
+                            editing_id.set(Some(teacher_to_edit.id.clone()));
+                        }
+                    }, "Edit" }
+                    button { class:"button danger", onclick: {
+                        let teacher_to_delete = teacher.clone();
+                        move |_| {
+                            let id=teacher_to_delete.id.clone();
+                            teachers.write().retain(|item|item.id!=id);
+                            #[cfg(not(target_arch="wasm32"))] delete_teacher(&id);
+                            message.set("Teacher deleted; lesson assignments were cleared".into());
+                        }
                     }, "Delete" }
                 }
             }
         }
         if teachers.read().is_empty() { div { class:"empty-state", "No teachers yet." } }
+    }
+}
+
+#[component]
+fn SubjectsView(
+    mut subjects: Signal<Vec<String>>,
+    mut teachers: Signal<Vec<Teacher>>,
+    mut events: Signal<Vec<TimetableEvent>>,
+    mut room_limits: Signal<Vec<RoomSubjectLimit>>,
+    mut teacher_limits: Signal<Vec<TeacherSubjectLimit>>,
+    mut subject_windows: Signal<Vec<SubjectWindow>>,
+    mut subject_filter: Signal<Vec<String>>,
+    mut message: Signal<String>,
+) -> Element {
+    let mut name = use_signal(String::new);
+    let mut editing_subject = use_signal(|| Option::<String>::None);
+    rsx! {
+        div { class:"toolbar",
+            input { class:"field", placeholder:"Subject name", value:"{name}", oninput: move |e| name.set(e.value()) }
+            button { class:"button primary", onclick: move |_| {
+                let value = name.read().trim().to_string();
+                if value.is_empty() {
+                    message.set("Subject name is required".into());
+                    return;
+                }
+                let old_name = editing_subject.read().clone();
+                if subjects.read().iter().any(|subject| {
+                    normalize_subject(subject) == normalize_subject(&value)
+                        && old_name.as_deref().is_none_or(|old| normalize_subject(old) != normalize_subject(subject))
+                }) {
+                    message.set("That subject already exists".into());
+                    return;
+                }
+                if let Some(old_name) = old_name {
+                    for subject in subjects.write().iter_mut() {
+                        if normalize_subject(subject) == normalize_subject(&old_name) { *subject = value.clone(); }
+                    }
+                    for teacher in teachers.write().iter_mut() {
+                        for subject in &mut teacher.areas {
+                            if normalize_subject(subject) == normalize_subject(&old_name) { *subject = value.clone(); }
+                        }
+                    }
+                    for event in events.write().iter_mut() {
+                        for subject in &mut event.subjects {
+                            if normalize_subject(subject) == normalize_subject(&old_name) { *subject = value.clone(); }
+                        }
+                        if normalize_subject(&event.area) == normalize_subject(&old_name) { event.area = value.clone(); }
+                    }
+                    for limit in room_limits.write().iter_mut() {
+                        if normalize_subject(&limit.area) == normalize_subject(&old_name) { limit.area = value.clone(); }
+                    }
+                    for limit in teacher_limits.write().iter_mut() {
+                        if normalize_subject(&limit.area) == normalize_subject(&old_name) { limit.area = value.clone(); }
+                    }
+                    for window in subject_windows.write().iter_mut() {
+                        if normalize_subject(&window.area) == normalize_subject(&old_name) { window.area = value.clone(); }
+                    }
+                    for filter in subject_filter.write().iter_mut() {
+                        if normalize_subject(filter) == normalize_subject(&old_name) { *filter = value.clone(); }
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    rename_subject_storage(&old_name, &value, message);
+                    message.set("Subject updated".into());
+                } else {
+                    subjects.write().push(value.clone());
+                    #[cfg(not(target_arch = "wasm32"))]
+                    save_subject(&value, message);
+                    message.set("Subject added".into());
+                }
+                name.set(String::new());
+                editing_subject.set(None);
+            }, if editing_subject.read().is_some() { "Save subject" } else { "Add subject" } }
+        }
+        div { class:"card-list",
+            for subject in subjects.read().to_vec() {
+                div { class:"resource-card",
+                    div { class:"room-icon", "S" }
+                    div { class:"resource-main", strong { "{subject}" } }
+                    button { class:"button", onclick: {
+                        let subject_to_edit = subject.clone();
+                        move |_| {
+                            name.set(subject_to_edit.clone());
+                            editing_subject.set(Some(subject_to_edit.clone()));
+                        }
+                    }, "Edit" }
+                    button { class:"button danger", onclick: move |_| {
+                        let removed = subject.clone();
+                        subjects.write().retain(|item| normalize_subject(item) != normalize_subject(&removed));
+                        for teacher in teachers.write().iter_mut() {
+                            teacher.areas.retain(|item| normalize_subject(item) != normalize_subject(&removed));
+                        }
+                        for event in events.write().iter_mut() {
+                            event.subjects.retain(|item| normalize_subject(item) != normalize_subject(&removed));
+                            if normalize_subject(&event.area) == normalize_subject(&removed) {
+                                event.area = event.subjects.first().cloned().unwrap_or_default();
+                            }
+                        }
+                        room_limits.write().retain(|limit| normalize_subject(&limit.area) != normalize_subject(&removed));
+                        teacher_limits.write().retain(|limit| normalize_subject(&limit.area) != normalize_subject(&removed));
+                        subject_windows.write().retain(|window| normalize_subject(&window.area) != normalize_subject(&removed));
+                        subject_filter.write().retain(|item| normalize_subject(item) != normalize_subject(&removed));
+                        #[cfg(not(target_arch = "wasm32"))]
+                        delete_subject(&removed, message);
+                        message.set("Subject deleted; related assignments and rules were removed".into());
+                    }, "Delete" }
+                }
+            }
+        }
+        if subjects.read().is_empty() { div { class:"empty-state", "No subjects yet. Add subjects before assigning them." } }
+    }
+}
+
+#[component]
+fn DatabaseModelsView(
+    state: AppSignals,
+    mut message: Signal<String>,
+) -> Element {
+    let mut snapshot_json = use_signal(String::new);
+    rsx! {
+        section { class:"settings-card",
+            h2 { "All database models" }
+            p { "Edit the complete versioned data snapshot as JSON. Invalid JSON is rejected without applying changes." }
+            div { class:"button-row",
+                button { class:"button", onclick: move |_| {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        spawn(async move {
+                            match timetable_storage::SqliteRepository::open().await {
+                                Ok(repo) => match repo.export_backup().await {
+                                    Ok(snapshot) => match serde_json::to_string_pretty(&snapshot) {
+                                        Ok(json) => {
+                                            snapshot_json.set(json);
+                                            message.set("Loaded all database models".into());
+                                        }
+                                        Err(error) => message.set(format!("Could not format database models: {error}")),
+                                    },
+                                    Err(error) => message.set(format!("Could not load database models: {error}")),
+                                },
+                                Err(error) => message.set(format!("Could not open database: {error}")),
+                            }
+                        });
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        let snapshot = app_snapshot_from_signals(state);
+                        match serde_json::to_string_pretty(&snapshot) {
+                            Ok(json) => {
+                                snapshot_json.set(json);
+                                message.set("Loaded all database models".into());
+                            }
+                            Err(error) => message.set(format!("Could not format database models: {error}")),
+                        }
+                    }
+                }, "Load current models" }
+                button { class:"button primary", onclick: move |_| {
+                    match serde_json::from_str::<AppSnapshot>(&snapshot_json.read()) {
+                        Ok(snapshot) => apply_model_snapshot(snapshot, state, message),
+                        Err(error) => message.set(format!("Invalid model JSON: {error}")),
+                    }
+                }, "Apply model changes" }
+            }
+            textarea {
+                class:"field json-editor",
+                aria_label:"Database models JSON",
+                value:"{snapshot_json}",
+                oninput: move |e| snapshot_json.set(e.value())
+            }
+            p { class:"database-note", "Changes affect subjects, teachers, rooms, lessons, breaks, scheduling rules, timetable settings, and filters. Keep a backup before editing." }
+        }
     }
 }
 
@@ -672,6 +1136,353 @@ fn SettingsView(
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+fn app_snapshot_from_signals(state: AppSignals) -> AppSnapshot {
+    AppSnapshot {
+        format_version: 2,
+        subjects: state.subjects.read().clone(),
+        teachers: state.teachers.read().clone(),
+        rooms: state.rooms.read().clone(),
+        events: state.events.read().clone(),
+        breaks: state.breaks.read().clone(),
+        constraints: state.room_limits.read().clone(),
+        teacher_constraints: state.teacher_limits.read().clone(),
+        teacher_unavailability: state.teacher_rules.read().clone(),
+        subject_windows: state.subject_windows.read().clone(),
+        timetable_config: Some(state.config.read().clone()),
+        theme_options: Some(state.theme.read().clone()),
+        limits_enabled: Some(state.limits.read().clone()),
+        free_slots_enabled: Some(*state.free_slots.read()),
+        filters: Some(BackupFilters {
+            rooms_filter: state.room_filter.read().clone(),
+            subject_filter: state.subject_filter.read().clone(),
+            ..BackupFilters::default()
+        }),
+        ..AppSnapshot::default()
+    }
+}
+
+fn apply_model_snapshot(mut snapshot: AppSnapshot, state: AppSignals, mut message: Signal<String>) {
+    let referenced_subjects: Vec<String> = snapshot
+        .teachers
+        .iter()
+        .flat_map(|teacher| teacher.areas.iter().cloned())
+        .chain(
+            snapshot
+                .events
+                .iter()
+                .flat_map(|event| event_subject_names(event).into_iter().map(str::to_string)),
+        )
+        .chain(snapshot.constraints.iter().map(|limit| limit.area.clone()))
+        .chain(
+            snapshot
+                .teacher_constraints
+                .iter()
+                .map(|limit| limit.area.clone()),
+        )
+        .chain(
+            snapshot
+                .subject_windows
+                .iter()
+                .map(|window| window.area.clone()),
+        )
+        .filter(|subject| !subject.trim().is_empty())
+        .collect();
+    for subject in referenced_subjects {
+        if !snapshot
+            .subjects
+            .iter()
+            .any(|existing| normalize_subject(existing) == normalize_subject(&subject))
+        {
+            snapshot.subjects.push(subject);
+        }
+    }
+    if let Err(error) = validate_model_snapshot(&snapshot) {
+        message.set(format!("Model changes were not applied: {error}"));
+        return;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    spawn(async move {
+        match timetable_storage::SqliteRepository::open().await {
+            Ok(repo) => match repo.import_backup(&snapshot).await {
+                Ok(warnings) => {
+                    apply_model_snapshot_to_signals(snapshot, state);
+                    if warnings.is_empty() {
+                        message.set("All database models were updated".into());
+                    } else {
+                        message.set(format!("Models updated with warnings: {}", warnings.join("; ")));
+                    }
+                }
+                Err(error) => message.set(format!("Could not apply model changes: {error}")),
+            },
+            Err(error) => message.set(format!("Could not open database: {error}")),
+        }
+    });
+    #[cfg(target_arch = "wasm32")]
+    {
+        apply_model_snapshot_to_signals(snapshot, state);
+        message.set("All database models were updated".into());
+    }
+}
+
+fn validate_model_snapshot(snapshot: &AppSnapshot) -> std::result::Result<(), String> {
+    if snapshot.format_version > 2 {
+        return Err(format!(
+            "unsupported snapshot version {}",
+            snapshot.format_version
+        ));
+    }
+    let subject_names: std::collections::HashSet<String> = snapshot
+        .subjects
+        .iter()
+        .map(|subject| normalize_subject(subject))
+        .collect();
+    if subject_names.len() != snapshot.subjects.len()
+        || snapshot.subjects.iter().any(|subject| subject.trim().is_empty())
+    {
+        return Err("subject names must be non-empty and unique".into());
+    }
+    let teacher_ids: std::collections::HashSet<&str> = snapshot
+        .teachers
+        .iter()
+        .map(|teacher| teacher.id.as_str())
+        .collect();
+    let room_ids: std::collections::HashSet<&str> =
+        snapshot.rooms.iter().map(|room| room.id.as_str()).collect();
+    if teacher_ids.len() != snapshot.teachers.len()
+        || snapshot.teachers.iter().any(|teacher| {
+            teacher.id.trim().is_empty() || teacher.name.trim().is_empty()
+                || teacher.areas.iter().any(|subject| {
+                    !subject_names.contains(&normalize_subject(subject))
+                })
+        })
+    {
+        return Err("teacher IDs, names, and subject assignments must be valid and unique".into());
+    }
+    if room_ids.len() != snapshot.rooms.len()
+        || snapshot
+            .rooms
+            .iter()
+            .any(|room| room.id.trim().is_empty() || room.name.trim().is_empty())
+    {
+        return Err("room IDs and names must be non-empty and unique".into());
+    }
+    let mut event_ids = std::collections::HashSet::new();
+    for event in &snapshot.events {
+        let start = to_minutes(&event.start);
+        let end = to_minutes(&event.end);
+        if event.id.trim().is_empty()
+            || !event_ids.insert(event.id.as_str())
+            || event.day_index >= 7
+            || !matches!((start, end), (Some(start), Some(end)) if start < end)
+        {
+            return Err(format!("lesson '{}' has an invalid ID, day, or time range", event.title));
+        }
+        if event
+            .room_id
+            .as_deref()
+            .is_some_and(|room_id| !room_ids.contains(room_id))
+            || event_teacher_ids(event)
+                .iter()
+                .any(|teacher_id| !teacher_ids.contains(teacher_id.as_str()))
+        {
+            return Err(format!("lesson '{}' references a missing room or teacher", event.title));
+        }
+        if event_subject_names(event).iter().any(|subject| {
+            !subject_names.contains(&normalize_subject(subject))
+        }) {
+            return Err(format!("lesson '{}' references an unknown subject", event.title));
+        }
+    }
+    let mut break_ids = std::collections::HashSet::new();
+    for day_break in &snapshot.breaks {
+        if day_break.id.trim().is_empty()
+            || !break_ids.insert(day_break.id.as_str())
+            || day_break.day_index >= 7
+            || !matches!((to_minutes(&day_break.start), to_minutes(&day_break.end)), (Some(start), Some(end)) if start < end)
+        {
+            return Err(format!("break '{}' has an invalid ID, day, or time range", day_break.label));
+        }
+    }
+    if snapshot
+        .constraints
+        .iter()
+        .any(|limit| {
+            !room_ids.contains(limit.room_id.as_str())
+                || !subject_names.contains(&normalize_subject(&limit.area))
+        })
+        || snapshot
+            .teacher_constraints
+            .iter()
+            .any(|limit| {
+                !teacher_ids.contains(limit.teacher_id.as_str())
+                    || !subject_names.contains(&normalize_subject(&limit.area))
+            })
+        || snapshot
+            .teacher_unavailability
+            .iter()
+            .any(|rule| !teacher_ids.contains(rule.teacher_id.as_str()))
+    {
+        return Err("a scheduling rule references a missing room or teacher".into());
+    }
+    let mut unavailability_ids = std::collections::HashSet::new();
+    if snapshot.teacher_unavailability.iter().any(|rule| {
+        rule.id.trim().is_empty()
+            || !unavailability_ids.insert(rule.id.as_str())
+            || rule.day_index >= 7
+            || !matches!((to_minutes(&rule.start), to_minutes(&rule.end)), (Some(start), Some(end)) if start < end)
+    }) {
+        return Err("teacher availability has an invalid ID, day, or time range".into());
+    }
+    let mut subject_window_ids = std::collections::HashSet::new();
+    if snapshot.subject_windows.iter().any(|window| {
+        window.id.trim().is_empty()
+            || !subject_window_ids.insert(window.id.as_str())
+            || window.day_index >= 7
+            || !matches!((to_minutes(&window.start), to_minutes(&window.end)), (Some(start), Some(end)) if start < end)
+            || !subject_names.contains(&normalize_subject(&window.area))
+    }) {
+        return Err("a subject time window has an invalid ID, subject, day, or time range".into());
+    }
+    Ok(())
+}
+
+fn apply_model_snapshot_to_signals(snapshot: AppSnapshot, mut state: AppSignals) {
+    state.parked_event_ids.set(Vec::new());
+    state.subjects.set(snapshot.subjects);
+    state.teachers.set(snapshot.teachers);
+    state.rooms.set(snapshot.rooms);
+    state.events.set(snapshot.events);
+    state.breaks.set(snapshot.breaks);
+    state.room_limits.set(snapshot.constraints);
+    state.teacher_limits.set(snapshot.teacher_constraints);
+    state.teacher_rules.set(snapshot.teacher_unavailability);
+    state.subject_windows.set(snapshot.subject_windows);
+    if let Some(value) = snapshot.timetable_config {
+        state.config.set(value);
+    }
+    if let Some(value) = snapshot.theme_options {
+        state.theme.set(value);
+    }
+    if let Some(value) = snapshot.limits_enabled {
+        state.limits.set(value);
+    }
+    if let Some(value) = snapshot.free_slots_enabled {
+        state.free_slots.set(value);
+    }
+    if let Some(filters) = snapshot.filters {
+        state.room_filter.set(filters.rooms_filter);
+        state.subject_filter.set(filters.subject_filter);
+    }
+}
+
+fn timetable_time_slots(config: &TimetableConfig, events: &[TimetableEvent]) -> Vec<String> {
+    let start = config.start_hour.min(24) * 60;
+    let end = config.end_hour.min(24) * 60;
+    let step = (60 / config.slots_per_hour.max(1)).max(1) as usize;
+    let mut time_slots: Vec<String> = (start..end)
+        .step_by(step)
+        .map(format_minutes)
+        .collect();
+    time_slots.extend(events.iter().map(|event| event.start.clone()));
+    time_slots.sort_by_key(|time| to_minutes(time).unwrap_or(u32::MAX));
+    time_slots.dedup();
+    time_slots
+}
+
+fn move_event_to_grid(
+    event_id: &str,
+    day_index: u32,
+    room_id: String,
+    start: String,
+    mut state: EventMoveSignals,
+    mut message: Signal<String>,
+) -> bool {
+    let Some(mut candidate) = state.events
+        .read()
+        .iter()
+        .find(|event| event.id == event_id)
+        .cloned()
+    else {
+        message.set("Could not move lesson: it no longer exists".into());
+        return false;
+    };
+    let Some(old_start) = to_minutes(&candidate.start) else {
+        message.set("Could not move lesson: its saved start time is invalid".into());
+        return false;
+    };
+    let Some(old_end) = to_minutes(&candidate.end) else {
+        message.set("Could not move lesson: its saved end time is invalid".into());
+        return false;
+    };
+    if old_end <= old_start {
+        message.set("Could not move lesson: its saved time range is invalid".into());
+        return false;
+    }
+    let Some(new_start) = to_minutes(&start) else {
+        message.set("Could not move lesson: target time is invalid".into());
+        return false;
+    };
+    let Some(new_end) = new_start
+        .checked_add(old_end.saturating_sub(old_start))
+        .filter(|end| *end <= 24 * 60)
+    else {
+        message.set("Could not move lesson past midnight".into());
+        return false;
+    };
+    candidate.day_index = day_index;
+    candidate.room_id = Some(room_id);
+    candidate.start = start;
+    candidate.end = format_minutes(new_end);
+
+    let issues = {
+        let event_list = state.events.read();
+        let teacher_list = state.teachers.read();
+        let room_list = state.rooms.read();
+        let teacher_rule_list = state.teacher_rules.read();
+        let subject_window_list = state.subject_windows.read();
+        let room_limit_list = state.room_limits.read();
+        let teacher_limit_list = state.teacher_limits.read();
+        let limit_switches = state.limits.read();
+        validate_event(
+            &candidate,
+            &event_list,
+            &teacher_list,
+            &room_list,
+            &EventValidationRules::new(
+                &teacher_rule_list,
+                &subject_window_list,
+                &room_limit_list,
+                &teacher_limit_list,
+                &limit_switches,
+            ),
+        )
+    };
+    if let Some(issue) = issues.iter().find(|issue| {
+        matches!(
+            issue.code,
+            "teacher-conflict" | "room-conflict" | "unavailable" | "subject-window"
+        )
+    }) {
+        message.set(format!("Lesson was not moved: {}", issue.message));
+        return false;
+    }
+
+    let Some(index) = state.events
+        .read()
+        .iter()
+        .position(|event| event.id == candidate.id)
+    else {
+        message.set("Could not move lesson: it no longer exists".into());
+        return false;
+    };
+    state.events.write()[index] = candidate.clone();
+    #[cfg(not(target_arch = "wasm32"))]
+    save_event(&candidate);
+    message.set("Lesson moved".into());
+    true
+}
+
 fn validate_event_for_ui(
     event: &TimetableEvent,
     events: &[TimetableEvent],
@@ -680,25 +1491,6 @@ fn validate_event_for_ui(
     rules: &EventValidationRules<'_>,
 ) -> Vec<ValidationIssue> {
     validate_event(event, events, teachers, rooms, rules)
-}
-
-fn subjects_from(events: &[TimetableEvent], teachers: &[Teacher]) -> Vec<String> {
-    let mut values = std::collections::BTreeSet::new();
-    for teacher in teachers {
-        for area in &teacher.areas {
-            let value = area.trim();
-            if !value.is_empty() {
-                values.insert(value.to_string());
-            }
-        }
-    }
-    for event in events {
-        let value = event.area.trim();
-        if !value.is_empty() {
-            values.insert(value.to_string());
-        }
-    }
-    values.into_iter().collect()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -757,6 +1549,49 @@ fn delete_room(id: &str) {
     spawn(async move {
         if let Ok(repo) = timetable_storage::SqliteRepository::open().await {
             let _ = repo.delete_room(&id).await;
+        }
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn save_subject(name: &str, mut message: Signal<String>) {
+    let name = name.to_string();
+    spawn(async move {
+        match timetable_storage::SqliteRepository::open().await {
+            Ok(repo) => match repo.save_subject(&name).await {
+                Ok(()) => message.set("Subject saved to the local database".into()),
+                Err(error) => message.set(format!("Could not save subject: {error}")),
+            },
+            Err(error) => message.set(format!("Could not open database: {error}")),
+        }
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn rename_subject_storage(old_name: &str, new_name: &str, mut message: Signal<String>) {
+    let old_name = old_name.to_string();
+    let new_name = new_name.to_string();
+    spawn(async move {
+        match timetable_storage::SqliteRepository::open().await {
+            Ok(repo) => match repo.rename_subject(&old_name, &new_name).await {
+                Ok(()) => message.set("Subject changes saved to the local database".into()),
+                Err(error) => message.set(format!("Could not rename subject: {error}")),
+            },
+            Err(error) => message.set(format!("Could not open database: {error}")),
+        }
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn delete_subject(name: &str, mut message: Signal<String>) {
+    let name = name.to_string();
+    spawn(async move {
+        match timetable_storage::SqliteRepository::open().await {
+            Ok(repo) => match repo.delete_subject(&name).await {
+                Ok(()) => message.set("Subject deleted from the local database".into()),
+                Err(error) => message.set(format!("Could not delete subject: {error}")),
+            },
+            Err(error) => message.set(format!("Could not open database: {error}")),
         }
     });
 }
@@ -825,6 +1660,6 @@ fn export_docx_report(
 }
 
 const APP_CSS: &str = r#"
-:root{color-scheme:dark;font-family:Inter,Segoe UI,sans-serif}*{box-sizing:border-box}body{margin:0;background:#0f172a;color:#e5e7eb}.app-shell{min-height:100vh;display:grid;grid-template-columns:240px 1fr}.sidebar{background:#0b1220;border-right:1px solid #26324a;padding:20px 12px}.brand{display:flex;align-items:center;gap:10px;margin:0 8px 24px}.brand-mark{width:38px;height:38px;border-radius:12px;background:#2d8cff;display:grid;place-items:center;font-weight:800}.brand small{display:block;color:#94a3b8;margin-top:2px}.sidebar nav{display:flex;flex-direction:column;gap:6px}.nav-item{border:0;background:transparent;color:#94a3b8;text-align:left;padding:12px 14px;border-radius:10px;cursor:pointer}.nav-item:hover,.nav-item:focus-visible{background:#172033;color:#fff}.nav-item.active{background:#18375f;color:#fff}.main{min-width:0}.topbar{height:72px;border-bottom:1px solid #26324a;display:flex;align-items:center;justify-content:space-between;padding:0 24px}.topbar h1{font-size:22px;margin:0}.status{font-size:12px;color:#94a3b8;max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.content{padding:20px}.toolbar,.button-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}.field{height:40px;border:1px solid #344159;border-radius:8px;background:#111c31;color:#e5e7eb;padding:8px 10px}.field.compact{min-width:150px}.field:focus{outline:2px solid #2d8cff;border-color:transparent}.button{min-height:38px;border:1px solid #344159;border-radius:9px;background:#172033;color:#e5e7eb;padding:8px 12px;cursor:pointer}.button:hover,.button:focus-visible{border-color:#2d8cff}.button.primary{background:#2d8cff;border-color:#2d8cff;color:#fff}.button.danger{color:#ffb4ab}.grid-card{overflow:auto;border:1px solid #26324a;border-radius:12px;background:#111b2d}.timetable-grid{display:grid;grid-template-columns:120px repeat(5,minmax(150px,1fr));min-width:870px}.corner,.day-head,.room-label,.slot{border-right:1px solid #26324a;border-bottom:1px solid #26324a}.corner,.day-head{height:48px}.day-head{display:grid;place-items:center;font-weight:700}.room-label{min-height:96px;padding:10px}.room-label small{display:block;color:#94a3b8;margin-top:4px}.slot{min-height:96px;padding:6px}.slot:hover{background:#172033}.event-card{width:100%;border:1px solid #3d78b7;border-radius:8px;background:#1b3658;color:#fff;text-align:left;padding:8px;margin-bottom:4px;cursor:pointer}.event-card small{display:block;color:#bdd7f4;margin-top:3px}.dialog-backdrop{position:fixed;inset:0;background:rgba(2,6,23,.72);display:grid;place-items:center;padding:20px;z-index:20}.dialog{width:min(680px,100%);max-height:90vh;overflow:auto;background:#111b2d;border:1px solid #344159;border-radius:16px;padding:20px;box-shadow:0 24px 64px rgba(0,0,0,.45)}.dialog h2{margin-top:0}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.form-grid label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#94a3b8}.suggestions{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.validation{border:1px solid #7a3d36;background:#351d20;color:#ffb4ab;border-radius:8px;padding:8px;margin-top:12px}.dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.card-list{display:grid;gap:8px}.resource-card{display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:12px;background:#111b2d;border:1px solid #26324a;border-radius:12px;padding:10px}.avatar,.room-icon{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:800}.avatar{background:#2d8cff}.room-icon{background:#26324a}.resource-main small{display:block;color:#94a3b8;margin-top:3px}.empty-state{border:1px dashed #344159;border-radius:12px;padding:40px;text-align:center;color:#94a3b8}.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}.settings-card{background:#111b2d;border:1px solid #26324a;border-radius:12px;padding:16px}.settings-card label:not(.switch-row){display:flex;flex-direction:column;gap:6px;margin-bottom:10px;color:#94a3b8}.switch-row{display:flex;align-items:center;gap:8px;margin:10px 0}.database-note{color:#94a3b8;font-size:12px}
+:root{color-scheme:dark;font-family:Inter,Segoe UI,sans-serif}*{box-sizing:border-box}body{margin:0;background:#0f172a;color:#e5e7eb}.app-shell{min-height:100vh;display:grid;grid-template-columns:240px 1fr}.sidebar{background:#0b1220;border-right:1px solid #26324a;padding:20px 12px}.brand{display:flex;align-items:center;gap:10px;margin:0 8px 24px}.brand-mark{width:38px;height:38px;border-radius:12px;background:#2d8cff;display:grid;place-items:center;font-weight:800}.brand small{display:block;color:#94a3b8;margin-top:2px}.sidebar nav{display:flex;flex-direction:column;gap:6px}.nav-item{border:0;background:transparent;color:#94a3b8;text-align:left;padding:12px 14px;border-radius:10px;cursor:pointer}.nav-item:hover,.nav-item:focus-visible{background:#172033;color:#fff}.nav-item.active{background:#18375f;color:#fff}.main{min-width:0}.topbar{height:72px;border-bottom:1px solid #26324a;display:flex;align-items:center;justify-content:space-between;padding:0 24px}.topbar h1{font-size:22px;margin:0}.status{font-size:12px;color:#94a3b8;max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.content{padding:20px}.toolbar,.button-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}.field{height:40px;border:1px solid #344159;border-radius:8px;background:#111c31;color:#e5e7eb;padding:8px 10px}.field.compact{min-width:150px}.field:focus{outline:2px solid #2d8cff;border-color:transparent}.button{min-height:38px;border:1px solid #344159;border-radius:9px;background:#172033;color:#e5e7eb;padding:8px 12px;cursor:pointer}.button:hover,.button:focus-visible{border-color:#2d8cff}.button.primary{background:#2d8cff;border-color:#2d8cff;color:#fff}.button.danger{color:#ffb4ab}.grid-card{overflow:auto;border:1px solid #26324a;border-radius:12px;background:#111b2d}.timetable-grid{display:grid;grid-template-columns:120px repeat(5,minmax(150px,1fr));min-width:870px}.corner,.day-head,.room-label,.slot{border-right:1px solid #26324a;border-bottom:1px solid #26324a}.corner,.day-head{height:48px}.day-head{display:grid;place-items:center;font-weight:700}.room-label{min-height:96px;padding:10px}.room-label small{display:block;color:#94a3b8;margin-top:4px}.slot{min-height:96px;padding:6px}.slot:hover{background:#172033}.event-card{width:100%;border:1px solid #3d78b7;border-radius:8px;background:#1b3658;color:#fff;text-align:left;padding:8px;margin-bottom:4px;cursor:pointer}.event-card small{display:block;color:#bdd7f4;margin-top:3px}.dialog-backdrop{position:fixed;inset:0;background:rgba(2,6,23,.72);display:grid;place-items:center;padding:20px;z-index:20}.dialog{width:min(680px,100%);max-height:90vh;overflow:auto;background:#111b2d;border:1px solid #344159;border-radius:16px;padding:20px;box-shadow:0 24px 64px rgba(0,0,0,.45)}.dialog h2{margin-top:0}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.form-grid label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#94a3b8}.suggestions{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.validation{border:1px solid #7a3d36;background:#351d20;color:#ffb4ab;border-radius:8px;padding:8px;margin-top:12px}.dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.card-list{display:grid;gap:8px}.resource-card{display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:12px;background:#111b2d;border:1px solid #26324a;border-radius:12px;padding:10px}.avatar,.room-icon{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:800}.avatar{background:#2d8cff}.room-icon{background:#26324a}.resource-main small{display:block;color:#94a3b8;margin-top:3px}.empty-state{border:1px dashed #344159;border-radius:12px;padding:40px;text-align:center;color:#94a3b8}.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}.settings-card{background:#111b2d;border:1px solid #26324a;border-radius:12px;padding:16px}.settings-card label:not(.switch-row){display:flex;flex-direction:column;gap:6px;margin-bottom:10px;color:#94a3b8}.switch-row{display:flex;align-items:center;gap:8px;margin:10px 0}.database-note{color:#94a3b8;font-size:12px}.subject-options{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}.subject-options .switch-row{background:#172033;border:1px solid #344159;border-radius:8px;padding:4px 8px;margin:0}.day-track{min-width:0}.time-slot{min-height:64px;padding:4px;border-bottom:1px solid #26324a;border-right:1px solid #26324a}.time-slot:hover,.time-slot:focus-within{background:#172033}.time-label{display:block;color:#64748b;font-size:10px;margin-bottom:3px}.parking-tray{margin-top:16px;background:#111b2d;border:1px solid #26324a;border-radius:12px;padding:14px}.tray-heading h2{margin:0 0 4px;font-size:17px}.tray-heading small{display:block;color:#94a3b8;margin-bottom:12px}.tray-drop-zone{min-height:80px;border:1px dashed #475569;border-radius:10px;padding:8px;display:flex;flex-wrap:wrap;gap:8px}.tray-drop-zone .empty-state{flex:1;padding:20px}.json-editor{width:100%;min-height:55vh;font-family:Consolas,monospace;font-size:12px;line-height:1.45;resize:vertical;white-space:pre}
 @media(max-width:800px){.app-shell{grid-template-columns:1fr}.sidebar{position:sticky;top:0;z-index:10;padding:8px}.brand{display:none}.sidebar nav{flex-direction:row;overflow:auto}.nav-item{white-space:nowrap}.topbar{height:auto;min-height:64px;padding:12px 16px}.status{display:none}.content{padding:12px}.form-grid{grid-template-columns:1fr}}
 "#;

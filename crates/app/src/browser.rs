@@ -8,6 +8,8 @@ use web_sys::{IdbDatabase, IdbRequest, Window};
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserSnapshot {
+    #[serde(default)]
+    pub subjects: Vec<String>,
     pub teachers: Vec<Teacher>,
     pub rooms: Vec<Room>,
     pub events: Vec<Event>,
@@ -25,7 +27,7 @@ pub struct BrowserSnapshot {
 }
 
 pub async fn load_snapshot() -> BrowserSnapshot {
-    match open_database().await {
+    let mut snapshot = match open_database().await {
         Ok(database) => match get_value(&database, "app").await {
             Ok(Some(value)) => serde_json::from_str::<BrowserSnapshot>(&value)
                 .ok()
@@ -40,7 +42,19 @@ pub async fn load_snapshot() -> BrowserSnapshot {
             tracing::warn!("Could not open IndexedDB: {error}");
             migrate_legacy_local_storage()
         }
+    };
+    if snapshot.subjects.is_empty() {
+        let mut subjects = std::collections::BTreeSet::new();
+        for teacher in &snapshot.teachers {
+            subjects.extend(teacher.areas.iter().map(|subject| subject.trim().to_string()));
+        }
+        for event in &snapshot.events {
+            subjects.extend(event_subject_names(event).into_iter().map(str::to_string));
+        }
+        subjects.remove("");
+        snapshot.subjects = subjects.into_iter().collect();
     }
+    snapshot
 }
 
 pub async fn save_snapshot(snapshot: &BrowserSnapshot) -> Result<(), String> {
@@ -266,6 +280,7 @@ fn migrate_legacy_local_storage() -> BrowserSnapshot {
                 teacher_id: Some("t-1".into()),
                 teacher_ids: vec!["t-1".into()],
                 area: "Mathematics".into(),
+                subjects: vec!["Mathematics".into()],
                 room_id: Some("r-1".into()),
                 color: "#59c173".into(),
                 class_size: None,
@@ -279,10 +294,19 @@ fn migrate_legacy_local_storage() -> BrowserSnapshot {
                 teacher_id: Some("t-3".into()),
                 teacher_ids: vec!["t-3".into()],
                 area: "Biology".into(),
+                subjects: vec!["Biology".into()],
                 room_id: Some("r-2".into()),
                 color: "#f953c6".into(),
                 class_size: None,
             },
+        ],
+        subjects: vec![
+            "Mathematics".into(),
+            "Physics".into(),
+            "English".into(),
+            "Literature".into(),
+            "Chemistry".into(),
+            "Biology".into(),
         ],
         ..BrowserSnapshot::default()
     };

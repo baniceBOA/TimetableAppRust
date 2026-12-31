@@ -1,6 +1,6 @@
 use std::{fs::File, io::Write, path::Path};
 
-use timetable_domain::{Break, Event, Room, Teacher};
+use timetable_domain::{event_subject_names, Break, Event, Room, Teacher};
 use zip::{write::SimpleFileOptions, ZipWriter};
 
 pub fn write_pdf(
@@ -29,7 +29,7 @@ pub fn write_pdf(
                 event.day_index + 1,
                 event.start,
                 event.end,
-                event.area
+                event_subject_names(event).join(", ")
             ),
         );
     }
@@ -144,7 +144,7 @@ pub fn write_docx(
                 event.day_index + 1,
                 event.start,
                 event.end,
-                event.area
+                event_subject_names(event).join(", ")
             ),
             false,
         );
