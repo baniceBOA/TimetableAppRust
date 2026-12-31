@@ -375,7 +375,7 @@ fn TimetableView(
                         } }
                         label { "Class size", input { class:"field", r#type:"number", value:draft.read().class_size.map(|v|v.to_string()).unwrap_or_default(), oninput: move |e| draft.write().class_size=e.value().parse().ok() } }
                     }
-                    if free_slots.read().clone() {
+                    if *free_slots.read() {
                         button { class:"button", onclick: move |_| {
                             let mut template=draft.read().clone();
                             if template.title.trim().is_empty() { template.title=template.area.clone(); }
@@ -589,8 +589,10 @@ fn SettingsView(
                     theme.write().mode=if e.checked(){"dark"}else{"light"}.to_string();
                     save_setting("themeOptions",&theme.read().clone());
                 } } "Dark mode" }
-                label { class:"switch-row", input { r#type:"checkbox", checked: free_slots.read().clone(), onchange: move |e| {
-                    free_slots.set(e.checked()); save_setting("freeSlotsEnabled",&free_slots.read().clone());
+                label { class:"switch-row", input { r#type:"checkbox", checked: *free_slots.read(), onchange: move |e| {
+                    let enabled = e.checked();
+                    free_slots.set(enabled);
+                    save_setting("freeSlotsEnabled", &enabled);
                 } } "Free-slot suggestions" }
                 label { class:"switch-row", input { r#type:"checkbox", checked: limits.read().room_limits, onchange: move |e| {
                     limits.write().room_limits=e.checked(); save_setting("limitsEnabled",&limits.read().clone());
@@ -789,7 +791,7 @@ fn export_report(
             .save_file()
             .await
         {
-            match export::write_pdf(&handle.path(), &events, &teachers, &rooms, &breaks) {
+            match export::write_pdf(handle.path(), &events, &teachers, &rooms, &breaks) {
                 Ok(_) => message.set("PDF exported".into()),
                 Err(error) => message.set(format!("PDF export failed: {error}")),
             }
@@ -812,7 +814,7 @@ fn export_docx_report(
             .save_file()
             .await
         {
-            match export::write_docx(&handle.path(), &events, &teachers, &rooms) {
+            match export::write_docx(handle.path(), &events, &teachers, &rooms) {
                 Ok(_) => message.set("DOCX exported".into()),
                 Err(error) => message.set(format!("DOCX export failed: {error}")),
             }
