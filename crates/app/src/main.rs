@@ -465,12 +465,12 @@ fn TimetableView(
                                             editor_open.set(true);
                                         }
                                     },
-                                    ondragover: move |e| e.prevent_default(),
+                                    ondragover: move |e: DragEvent| e.prevent_default(),
                                     ondrop: {
                                         let room_id = room.id.clone();
                                         let start_time = slot_time.clone();
                                         let day = day_index as u32;
-                                        move |e| {
+                                        move |e: DragEvent| {
                                             e.prevent_default();
                                             if let Some(event_id) = dragged_event.read().clone() {
                                                 if move_event_to_grid(
@@ -525,8 +525,8 @@ fn TimetableView(
             }
             div {
                 class:"tray-drop-zone",
-                ondragover: move |e| e.prevent_default(),
-                ondrop: move |e| {
+                ondragover: move |e: DragEvent| e.prevent_default(),
+                ondrop: move |e: DragEvent| {
                     e.prevent_default();
                     if let Some(event_id) = dragged_event.read().clone() {
                         if !parked_event_ids.read().contains(&event_id) {
@@ -761,13 +761,19 @@ fn TeachersView(
                 let value=name.read().trim().to_string();
                 if value.is_empty(){ message.set("Teacher name is required".into()); return; }
                 let id = editing_id.read().clone();
-                let color = id
-                    .as_ref()
-                    .and_then(|id| teachers.read().iter().find(|teacher| &teacher.id == id))
-                    .map(|teacher| teacher.color.clone())
-                    .unwrap_or_else(|| "#2D8CFF".into());
+                let color = {
+                    let teacher_list = teachers.read();
+                    id.as_ref()
+                        .and_then(|id| teacher_list.iter().find(|teacher| &teacher.id == id))
+                        .map(|teacher| teacher.color.clone())
+                        .unwrap_or_else(|| "#2D8CFF".into())
+                };
                 let teacher=Teacher{id:id.unwrap_or_else(new_id),name:value,areas:selected_subjects.read().clone(),color};
-                if let Some(index)=teachers.read().iter().position(|item|item.id==teacher.id) {
+                let existing_index = teachers
+                    .read()
+                    .iter()
+                    .position(|item| item.id == teacher.id);
+                if let Some(index) = existing_index {
                     teachers.write()[index]=teacher.clone();
                 } else {
                     teachers.write().push(teacher.clone());
