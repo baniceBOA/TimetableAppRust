@@ -206,7 +206,10 @@ fn App() -> Element {
                             message: message,
                             free_slots: free_slots,
                         }),
-                        View::Teachers => rsx!(TeachersView { teachers: teachers, events: events, message: message }),
+                        View::Teachers => rsx!(TeachersView {
+                            teachers: teachers,
+                            message: message,
+                        }),
                         View::Rooms => rsx!(RoomsView { rooms: rooms, events: events, message: message }),
                         View::Settings => rsx!(SettingsView {
                             config: config,
@@ -350,20 +353,20 @@ fn TimetableView(
                 div { class: "dialog", role: "dialog", aria_modal: "true", aria_label: "Lesson editor",
                     h2 { if selected_event.read().is_some() { "Edit lesson" } else { "Add lesson" } }
                     div { class: "form-grid",
-                        label { "Title" input { class:"field", value:"{draft.read().title}", oninput: move |e| draft.write().title=e.value() } }
-                        label { "Subject" input { class:"field", value:"{draft.read().area}", oninput: move |e| draft.write().area=e.value() } }
-                        label { "Day" input { class:"field", r#type:"number", min:"0", max:"6", value:"{draft.read().day_index}", oninput: move |e| if let Ok(v)=e.value().parse(){ draft.write().day_index=v; } } }
-                        label { "Start" input { class:"field", r#type:"time", value:"{draft.read().start}", oninput: move |e| draft.write().start=e.value() } }
-                        label { "End" input { class:"field", r#type:"time", value:"{draft.read().end}", oninput: move |e| draft.write().end=e.value() } }
-                        label { "Teacher" select { class:"field", onchange: move |e| draft.write().teacher_id=(!e.value().is_empty()).then(||e.value()),
+                        label { "Title", input { class:"field", value:"{draft.read().title}", oninput: move |e| draft.write().title=e.value() } }
+                        label { "Subject", input { class:"field", value:"{draft.read().area}", oninput: move |e| draft.write().area=e.value() } }
+                        label { "Day", input { class:"field", r#type:"number", min:"0", max:"6", value:"{draft.read().day_index}", oninput: move |e| if let Ok(v)=e.value().parse(){ draft.write().day_index=v; } } }
+                        label { "Start", input { class:"field", r#type:"time", value:"{draft.read().start}", oninput: move |e| draft.write().start=e.value() } }
+                        label { "End", input { class:"field", r#type:"time", value:"{draft.read().end}", oninput: move |e| draft.write().end=e.value() } }
+                        label { "Teacher", select { class:"field", onchange: move |e| draft.write().teacher_id=(!e.value().is_empty()).then(||e.value()),
                             option { value:"", "Unassigned" }
                             for teacher in teachers.read().iter() { option { value:"{teacher.id}", "{teacher.name}" } }
                         } }
-                        label { "Room" select { class:"field", onchange: move |e| draft.write().room_id=(!e.value().is_empty()).then(||e.value()),
+                        label { "Room", select { class:"field", onchange: move |e| draft.write().room_id=(!e.value().is_empty()).then(||e.value()),
                             option { value:"", "Unassigned" }
                             for room in rooms.read().iter() { option { value:"{room.id}", "{room.name}" } }
                         } }
-                        label { "Class size" input { class:"field", r#type:"number", value:draft.read().class_size.map(|v|v.to_string()).unwrap_or_default(), oninput: move |e| draft.write().class_size=e.value().parse().ok() } }
+                        label { "Class size", input { class:"field", r#type:"number", value:draft.read().class_size.map(|v|v.to_string()).unwrap_or_default(), oninput: move |e| draft.write().class_size=e.value().parse().ok() } }
                     }
                     if free_slots.read().clone() {
                         button { class:"button", onclick: move |_| {
@@ -384,21 +387,35 @@ fn TimetableView(
                             }
                         }
                     }
-                    if !validate_event_for_ui(&draft.read(), &events.read(), &teachers.read(), &rooms.read(), &EventValidationRules {
-                        teacher_unavailability: &teacher_rules.read(),
-                        subject_windows: &subject_windows.read(),
-                        room_limits: &room_limits.read(),
-                        teacher_limits: &teacher_limits.read(),
-                        limit_switches: &limits.read(),
-                    }).is_empty() {
+                    if !validate_event_for_ui(
+                        &draft.read(),
+                        &events.read(),
+                        &teachers.read(),
+                        &rooms.read(),
+                        &EventValidationRules::new(
+                            &teacher_rules.read(),
+                            &subject_windows.read(),
+                            &room_limits.read(),
+                            &teacher_limits.read(),
+                            &limits.read(),
+                        ),
+                    )
+                    .is_empty()
+                    {
                         div { class:"validation",
-                            for issue in validate_event_for_ui(&draft.read(), &events.read(), &teachers.read(), &rooms.read(), &EventValidationRules {
-                                teacher_unavailability: &teacher_rules.read(),
-                                subject_windows: &subject_windows.read(),
-                                room_limits: &room_limits.read(),
-                                teacher_limits: &teacher_limits.read(),
-                                limit_switches: &limits.read(),
-                            }) {
+                            for issue in validate_event_for_ui(
+                                &draft.read(),
+                                &events.read(),
+                                &teachers.read(),
+                                &rooms.read(),
+                                &EventValidationRules::new(
+                                    &teacher_rules.read(),
+                                    &subject_windows.read(),
+                                    &room_limits.read(),
+                                    &teacher_limits.read(),
+                                    &limits.read(),
+                                ),
+                            ) {
                                 div { "{issue.message}" }
                             }
                         }
@@ -417,13 +434,19 @@ fn TimetableView(
                         button { class:"button primary", onclick: move |_| {
                             let mut value=draft.read().clone();
                             if value.title.trim().is_empty(){value.title=value.area.clone();}
-                            let issues=validate_event_for_ui(&value,&events.read(),&teachers.read(),&rooms.read(),&EventValidationRules {
-                                teacher_unavailability: &teacher_rules.read(),
-                                subject_windows: &subject_windows.read(),
-                                room_limits: &room_limits.read(),
-                                teacher_limits: &teacher_limits.read(),
-                                limit_switches: &limits.read(),
-                            });
+                            let issues=validate_event_for_ui(
+                                &value,
+                                &events.read(),
+                                &teachers.read(),
+                                &rooms.read(),
+                                &EventValidationRules::new(
+                                    &teacher_rules.read(),
+                                    &subject_windows.read(),
+                                    &room_limits.read(),
+                                    &teacher_limits.read(),
+                                    &limits.read(),
+                                ),
+                            );
                             if issues.iter().any(|issue| matches!(issue.code,"teacher-conflict"|"room-conflict"|"unavailable"|"subject-window")) {
                                 message.set(format!("Blocked: {}", issues[0].message)); return;
                             }
@@ -444,7 +467,6 @@ fn TimetableView(
 #[component]
 fn TeachersView(
     mut teachers: Signal<Vec<Teacher>>,
-    _events: Signal<Vec<TimetableEvent>>,
     mut message: Signal<String>,
 ) -> Element {
     let mut name = use_signal(String::new);
@@ -464,7 +486,7 @@ fn TeachersView(
             }, "Add teacher" }
         }
         div { class:"card-list",
-            for teacher in teachers.read().iter() {
+            for teacher in teachers.read().to_vec() {
                 div { class:"resource-card",
                     div { class:"avatar", style:"background:{teacher.color}", "{teacher.name.chars().next().unwrap_or('?')}" }
                     div { class:"resource-main", strong { "{teacher.name}" } small { "{teacher.areas.join(\", \")}" } }
@@ -507,7 +529,7 @@ fn RoomsView(
             }, "Add room" }
         }
         div { class:"card-list",
-            for room in rooms.read().iter() {
+            for room in rooms.read().to_vec() {
                 div { class:"resource-card",
                     div { class:"room-icon", "R" }
                     div { class:"resource-main", strong { "{room.name}" } small { if let Some(capacity)=room.capacity { "{capacity} seats" } else { "Capacity optional" } } }
@@ -550,10 +572,10 @@ fn SettingsView(
         div { class:"settings-grid",
             section { class:"settings-card",
                 h2 { "Schedule" }
-                label { "Start hour" input { class:"field", r#type:"number", min:"0", max:"23", value:"{config.read().start_hour}", oninput: move |e| if let Ok(v)=e.value().parse(){ config.write().start_hour=v; save_setting("tt_config_v2",&config.read().clone()); } } }
-                label { "End hour" input { class:"field", r#type:"number", min:"1", max:"24", value:"{config.read().end_hour}", oninput: move |e| if let Ok(v)=e.value().parse(){ config.write().end_hour=v; save_setting("tt_config_v2",&config.read().clone()); } } }
-                label { "Slots per hour" input { class:"field", r#type:"number", min:"1", value:"{config.read().slots_per_hour}", oninput: move |e| if let Ok(v)=e.value().parse(){ config.write().slots_per_hour=v; save_setting("tt_config_v2",&config.read().clone()); } } }
-                label { "School name" input { class:"field", value:"{school_name}", oninput: move |e| school_name.set(e.value()) } }
+                label { "Start hour", input { class:"field", r#type:"number", min:"0", max:"23", value:"{config.read().start_hour}", oninput: move |e| if let Ok(v)=e.value().parse(){ config.write().start_hour=v; save_setting("tt_config_v2",&config.read().clone()); } } }
+                label { "End hour", input { class:"field", r#type:"number", min:"1", max:"24", value:"{config.read().end_hour}", oninput: move |e| if let Ok(v)=e.value().parse(){ config.write().end_hour=v; save_setting("tt_config_v2",&config.read().clone()); } } }
+                label { "Slots per hour", input { class:"field", r#type:"number", min:"1", value:"{config.read().slots_per_hour}", oninput: move |e| if let Ok(v)=e.value().parse(){ config.write().slots_per_hour=v; save_setting("tt_config_v2",&config.read().clone()); } } }
+                label { "School name", input { class:"field", value:"{school_name}", oninput: move |e| school_name.set(e.value()) } }
             }
             section { class:"settings-card",
                 h2 { "Theme and behavior" }
@@ -574,8 +596,8 @@ fn SettingsView(
             section { class:"settings-card",
                 h2 { "Local profile" }
                 p { "A local profile only. It does not sign in or synchronize." }
-                label { "Name" input { class:"field", value:"{profile_name}", oninput: move |e| profile_name.set(e.value()) } }
-                label { "Email" input { class:"field", r#type:"email", value:"{profile_email}", oninput: move |e| profile_email.set(e.value()) } }
+                label { "Name", input { class:"field", value:"{profile_name}", oninput: move |e| profile_name.set(e.value()) } }
+                label { "Email", input { class:"field", r#type:"email", value:"{profile_email}", oninput: move |e| profile_email.set(e.value()) } }
                 button { class:"button", onclick: move |_| {
                     #[cfg(not(target_arch="wasm32"))]
                     {
@@ -635,8 +657,8 @@ fn SettingsView(
                             }
                         });
                     }, "Restore backup" }
-                    button { class:"button", onclick: move |_| export_report(events.read().clone(), teachers.read().clone(), rooms.read().clone(), breaks.read().clone(), &mut message), "Export PDF" }
-                    button { class:"button", onclick: move |_| export_docx_report(events.read().clone(), teachers.read().clone(), rooms.read().clone(), &mut message), "Export DOCX" }
+                    button { class:"button", onclick: move |_| export_report(events.read().clone(), teachers.read().clone(), rooms.read().clone(), breaks.read().clone(), message), "Export PDF" }
+                    button { class:"button", onclick: move |_| export_docx_report(events.read().clone(), teachers.read().clone(), rooms.read().clone(), message), "Export DOCX" }
                 }
                 p { class:"database-note", "Desktop database: Windows application data folder / Timetable / timetable.db" }
             }
@@ -754,7 +776,7 @@ fn export_report(
     teachers: Vec<Teacher>,
     rooms: Vec<Room>,
     breaks: Vec<Break>,
-    message: &mut Signal<String>,
+    mut message: Signal<String>,
 ) {
     #[cfg(feature = "exports")]
     spawn(async move {
@@ -777,7 +799,7 @@ fn export_docx_report(
     events: Vec<TimetableEvent>,
     teachers: Vec<Teacher>,
     rooms: Vec<Room>,
-    message: &mut Signal<String>,
+    mut message: Signal<String>,
 ) {
     #[cfg(feature = "exports")]
     spawn(async move {

@@ -202,6 +202,24 @@ pub struct EventValidationRules<'a> {
     pub limit_switches: &'a LimitSwitches,
 }
 
+impl<'a> EventValidationRules<'a> {
+    pub fn new(
+        teacher_unavailability: &'a [TeacherUnavailability],
+        subject_windows: &'a [SubjectWindow],
+        room_limits: &'a [RoomSubjectLimit],
+        teacher_limits: &'a [TeacherSubjectLimit],
+        limit_switches: &'a LimitSwitches,
+    ) -> Self {
+        Self {
+            teacher_unavailability,
+            subject_windows,
+            room_limits,
+            teacher_limits,
+            limit_switches,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct Branding {
     #[serde(rename = "schoolName")]
