@@ -537,10 +537,9 @@ fn TimetableView(
 
                         fn validate_event_for_ui(
                             event: &Event, events: &[Event], teachers: &[Teacher], rooms: &[Room],
-                            teacher_rules: &[TeacherUnavailability], subject_windows: &[SubjectWindow],
-                            room_limits: &[RoomSubjectLimit], teacher_limits: &[TeacherSubjectLimit], limits: &LimitSwitches,
+                            rules: &EventValidationRules<'_>,
                         ) -> Vec<ValidationIssue> {
-                            validate_event(event, events, teachers, rooms, teacher_rules, subject_windows, room_limits, teacher_limits, limits)
+                            validate_event(event, events, teachers, rooms, rules)
                         }
 
                         fn subjects_from(events: &[Event], teachers: &[Teacher]) -> Vec<String> {
@@ -712,9 +711,21 @@ fn TimetableView(
                             }
                         }
                     }
-                    if !validate_event_for_ui(&draft.read(), &events.read(), &teachers.read(), &rooms.read(), &teacher_rules.read(), &subject_windows.read(), &room_limits.read(), &teacher_limits.read(), &limits.read()).is_empty() {
+                    if !validate_event_for_ui(&draft.read(), &events.read(), &teachers.read(), &rooms.read(), &EventValidationRules {
+                        teacher_unavailability: &teacher_rules.read(),
+                        subject_windows: &subject_windows.read(),
+                        room_limits: &room_limits.read(),
+                        teacher_limits: &teacher_limits.read(),
+                        limit_switches: &limits.read(),
+                    }).is_empty() {
                         div { class:"validation",
-                            for issue in validate_event_for_ui(&draft.read(), &events.read(), &teachers.read(), &rooms.read(), &teacher_rules.read(), &subject_windows.read(), &room_limits.read(), &teacher_limits.read(), &limits.read()) {
+                            for issue in validate_event_for_ui(&draft.read(), &events.read(), &teachers.read(), &rooms.read(), &EventValidationRules {
+                                teacher_unavailability: &teacher_rules.read(),
+                                subject_windows: &subject_windows.read(),
+                                room_limits: &room_limits.read(),
+                                teacher_limits: &teacher_limits.read(),
+                                limit_switches: &limits.read(),
+                            }) {
                                 div { "{issue.message}" }
                             }
                         }
@@ -733,7 +744,13 @@ fn TimetableView(
                         button { class:"button primary", onclick: move |_| {
                             let mut value=draft.read().clone();
                             if value.title.trim().is_empty(){value.title=value.area.clone();}
-                            let issues=validate_event_for_ui(&value,&events.read(),&teachers.read(),&rooms.read(),&teacher_rules.read(),&subject_windows.read(),&room_limits.read(),&teacher_limits.read(),&limits.read());
+                            let issues=validate_event_for_ui(&value,&events.read(),&teachers.read(),&rooms.read(),&EventValidationRules {
+                                teacher_unavailability: &teacher_rules.read(),
+                                subject_windows: &subject_windows.read(),
+                                room_limits: &room_limits.read(),
+                                teacher_limits: &teacher_limits.read(),
+                                limit_switches: &limits.read(),
+                            });
                             if issues.iter().any(|issue| matches!(issue.code,"teacher-conflict"|"room-conflict"|"unavailable"|"subject-window")) {
                                 message.set(format!("Blocked: {}", issues[0].message)); return;
                             }

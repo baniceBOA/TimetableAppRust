@@ -194,6 +194,14 @@ impl Default for LimitSwitches {
     }
 }
 
+pub struct EventValidationRules<'a> {
+    pub teacher_unavailability: &'a [TeacherUnavailability],
+    pub subject_windows: &'a [SubjectWindow],
+    pub room_limits: &'a [RoomSubjectLimit],
+    pub teacher_limits: &'a [TeacherSubjectLimit],
+    pub limit_switches: &'a LimitSwitches,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct Branding {
     #[serde(rename = "schoolName")]
@@ -363,11 +371,7 @@ pub fn validate_event(
     events: &[Event],
     teachers: &[Teacher],
     rooms: &[Room],
-    teacher_rules: &[TeacherUnavailability],
-    subject_windows: &[SubjectWindow],
-    room_limits: &[RoomSubjectLimit],
-    teacher_limits: &[TeacherSubjectLimit],
-    limits: &LimitSwitches,
+    rules: &EventValidationRules<'_>,
 ) -> Vec<ValidationIssue> {
     let mut issues = Vec::new();
     if event.day_index >= 7 {
@@ -406,7 +410,7 @@ pub fn validate_event(
         if !teachers.iter().any(|teacher| teacher.id == teacher_id) {
             continue;
         }
-        if teacher_rules.iter().any(|rule| {
+        if rules.teacher_unavailability.iter().any(|rule| {
             rule.teacher_id == teacher_id
                 && rule.day_index == event.day_index
                 && intervals_overlap(&event.start, &event.end, &rule.start, &rule.end)
@@ -420,7 +424,7 @@ pub fn validate_event(
 
     let subject = normalize_subject(&event.area);
     if !subject.is_empty() {
-        let matching: Vec<_> = subject_windows
+        let matching: Vec<_> = rules.subject_windows
             .iter()
             .filter(|rule| {
                 normalize_subject(&rule.area) == subject && rule.day_index == event.day_index
@@ -466,8 +470,8 @@ pub fn validate_event(
                 }
             }
         }
-        if limits.room_limits {
-            if let Some(limit) = room_limits.iter().find(|limit| {
+        if rules.limit_switches.room_limits {
+            if let Some(limit) = rules.room_limits.iter().find(|limit| {
                 limit.room_id == *room_id && normalize_subject(&limit.area) == subject
             }) {
                 let count = events
@@ -488,9 +492,9 @@ pub fn validate_event(
         }
     }
 
-    if limits.teacher_limits {
+    if rules.limit_switches.teacher_limits {
         for teacher_id in event_teacher_ids(event) {
-            if let Some(limit) = teacher_limits.iter().find(|limit| {
+            if let Some(limit) = rules.teacher_limits.iter().find(|limit| {
                 limit.teacher_id == teacher_id && normalize_subject(&limit.area) == subject
             }) {
                 let count = events
@@ -682,11 +686,13 @@ mod tests {
             &existing,
             &teachers,
             &rooms,
-            &[],
-            &[],
-            &[],
-            &[],
-            &LimitSwitches::default(),
+            &EventValidationRules {
+                teacher_unavailability: &[],
+                subject_windows: &[],
+                room_limits: &[],
+                teacher_limits: &[],
+                limit_switches: &LimitSwitches::default(),
+            },
         );
         assert!(issues.iter().any(|issue| issue.code == "room-conflict"));
         assert!(issues.iter().any(|issue| issue.code == "teacher-conflict"));
@@ -721,11 +727,13 @@ mod tests {
             &[],
             &teachers,
             &rooms,
-            &[],
-            &windows,
-            &[],
-            &[],
-            &LimitSwitches::default(),
+            &EventValidationRules {
+                teacher_unavailability: &[],
+                subject_windows: &windows,
+                room_limits: &[],
+                teacher_limits: &[],
+                limit_switches: &LimitSwitches::default(),
+            },
         );
         assert!(issues.iter().any(|issue| issue.code == "subject-window"));
 
@@ -743,11 +751,13 @@ mod tests {
             &[],
             &teachers,
             &rooms,
-            &[],
-            &windows,
-            &[],
-            &[],
-            &LimitSwitches::default(),
+            &EventValidationRules {
+                teacher_unavailability: &[],
+                subject_windows: &windows,
+                room_limits: &[],
+                teacher_limits: &[],
+                limit_switches: &LimitSwitches::default(),
+            },
         );
         assert!(issues.iter().any(|issue| issue.code == "subject-window"));
     }
@@ -779,11 +789,13 @@ mod tests {
             &[],
             &teachers,
             &rooms,
-            &unavailable,
-            &[],
-            &[],
-            &[],
-            &LimitSwitches::default(),
+            &EventValidationRules {
+                teacher_unavailability: &unavailable,
+                subject_windows: &[],
+                room_limits: &[],
+                teacher_limits: &[],
+                limit_switches: &LimitSwitches::default(),
+            },
         );
         assert!(issues.iter().any(|issue| issue.code == "unavailable"));
 
@@ -845,11 +857,13 @@ mod tests {
             &existing,
             &teachers,
             &rooms,
-            &[],
-            &[],
-            &room_limits,
-            &teacher_limits,
-            &LimitSwitches::default(),
+            &EventValidationRules {
+                teacher_unavailability: &[],
+                subject_windows: &[],
+                room_limits: &room_limits,
+                teacher_limits: &teacher_limits,
+                limit_switches: &LimitSwitches::default(),
+            },
         );
         assert!(issues.iter().any(|issue| issue.code == "room-limit"));
         assert!(issues.iter().any(|issue| issue.code == "teacher-limit"));
