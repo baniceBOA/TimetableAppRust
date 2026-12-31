@@ -28,5 +28,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: timetable-app-windows
-          path: target/release/timetable-app.exe
+          path: target/release/timetable.exe
 
