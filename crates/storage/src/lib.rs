@@ -18,7 +18,7 @@ pub enum StorageError {
     Backup(String),
 }
 
-pub type StorageResult<T> = Result<T, StorageError>;
+pub type StorageResult<T> = std::result::Result<T, StorageError>;
 
 #[derive(Clone)]
 pub struct SqliteRepository {
