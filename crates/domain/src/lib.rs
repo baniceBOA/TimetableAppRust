@@ -424,7 +424,8 @@ pub fn validate_event(
 
     let subject = normalize_subject(&event.area);
     if !subject.is_empty() {
-        let matching: Vec<_> = rules.subject_windows
+        let matching: Vec<_> = rules
+            .subject_windows
             .iter()
             .filter(|rule| {
                 normalize_subject(&rule.area) == subject && rule.day_index == event.day_index
