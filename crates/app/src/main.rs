@@ -329,11 +329,14 @@ fn TimetableView(
                 for room in rooms.read().to_vec() {
                     div { class: "room-label", strong { "{room.name}" } if let Some(capacity) = room.capacity { small { "{capacity} seats" } } }
                     for day_index in 0..config.read().days.len() {
-                        div { class: "slot", onclick: move |_| {
-                            draft.set(TimetableEvent { id:new_id(), title:String::new(), day_index:day_index as u32, start:"08:00".into(), end:"08:30".into(),
-                                teacher_id:None, teacher_ids:Vec::new(), area:String::new(), room_id:Some(room.id.clone()), color:"#2D8CFF".into(), class_size:None });
-                            selected_event.set(None);
-                            editor_open.set(true);
+                        div { class: "slot", onclick: {
+                            let room_id = room.id.clone();
+                            move |_| {
+                                draft.set(TimetableEvent { id:new_id(), title:String::new(), day_index:day_index as u32, start:"08:00".into(), end:"08:30".into(),
+                                    teacher_id:None, teacher_ids:Vec::new(), area:String::new(), room_id:Some(room_id.clone()), color:"#2D8CFF".into(), class_size:None });
+                                selected_event.set(None);
+                                editor_open.set(true);
+                            }
                         },
                             for event in visible_events
                                 .iter()
