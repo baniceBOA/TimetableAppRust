@@ -872,9 +872,11 @@ mod tests {
 
     #[test]
     fn custom_slot_duration_suggestions_use_configured_bounds() {
-        let mut config = TimetableConfig::default();
-        config.slot_durations = Some(vec![40, 40, 20]);
-        config.end_hour = 10;
+        let config = TimetableConfig {
+            slot_durations: Some(vec![40, 40, 20]),
+            end_hour: 10,
+            ..TimetableConfig::default()
+        };
         let template = event("template", 0, "08:00", "08:40");
         let slots = suggest_free_slots(&config, 40, &template, &[], &[], &[], &[]);
         assert!(!slots.is_empty());
