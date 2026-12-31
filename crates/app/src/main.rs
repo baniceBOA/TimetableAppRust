@@ -383,7 +383,7 @@ fn TimetableView(
                                     draft.write().day_index=slot.day_index;
                                     draft.write().start=slot.start.clone();
                                     draft.write().end=slot.end.clone();
-                                }, "Day {} · {}–{}", slot.day_index+1, slot.start, slot.end }
+                                }, "Day {slot.day_index + 1} · {slot.start}–{slot.end}" }
                             }
                         }
                     }
@@ -579,17 +579,17 @@ fn SettingsView(
             }
             section { class:"settings-card",
                 h2 { "Theme and behavior" }
-                label { class:"switch-row", input { r#type:"checkbox", checked:"{theme.read().mode=='dark'}", onchange: move |e| {
+                label { class:"switch-row", input { r#type:"checkbox", checked: theme.read().mode == "dark", onchange: move |e| {
                     theme.write().mode=if e.checked(){"dark"}else{"light"}.to_string();
                     save_setting("themeOptions",&theme.read().clone());
                 } } "Dark mode" }
-                label { class:"switch-row", input { r#type:"checkbox", checked:"{free_slots.read().clone()}", onchange: move |e| {
+                label { class:"switch-row", input { r#type:"checkbox", checked: free_slots.read().clone(), onchange: move |e| {
                     free_slots.set(e.checked()); save_setting("freeSlotsEnabled",&free_slots.read().clone());
                 } } "Free-slot suggestions" }
-                label { class:"switch-row", input { r#type:"checkbox", checked:"{limits.read().room_limits}", onchange: move |e| {
+                label { class:"switch-row", input { r#type:"checkbox", checked: limits.read().room_limits, onchange: move |e| {
                     limits.write().room_limits=e.checked(); save_setting("limitsEnabled",&limits.read().clone());
                 } } "Room weekly limits" }
-                label { class:"switch-row", input { r#type:"checkbox", checked:"{limits.read().teacher_limits}", onchange: move |e| {
+                label { class:"switch-row", input { r#type:"checkbox", checked: limits.read().teacher_limits, onchange: move |e| {
                     limits.write().teacher_limits=e.checked(); save_setting("limitsEnabled",&limits.read().clone());
                 } } "Teacher weekly limits" }
             }
