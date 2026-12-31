@@ -29,7 +29,7 @@ impl SqliteRepository {
     pub async fn open() -> StorageResult<Self> {
         let path = database_path()?;
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| sqlx::Error::Io(error))?;
+            std::fs::create_dir_all(parent).map_err(sqlx::Error::Io)?;
         }
         let options = SqliteConnectOptions::new()
             .filename(&path)
