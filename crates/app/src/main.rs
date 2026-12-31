@@ -441,7 +441,11 @@ fn TimetableView(
 }
 
 #[component]
-fn TeachersView(mut teachers: Signal<Vec<Teacher>>, _events: Signal<Vec<Event>>, mut message: Signal<String>) -> Element {
+fn TeachersView(
+    mut teachers: Signal<Vec<Teacher>>,
+    _events: Signal<Vec<Event>>,
+    mut message: Signal<String>,
+) -> Element {
     let mut name = use_signal(String::new);
     let mut areas = use_signal(String::new);
     rsx! {
@@ -477,7 +481,11 @@ fn TeachersView(mut teachers: Signal<Vec<Teacher>>, _events: Signal<Vec<Event>>,
 }
 
 #[component]
-fn RoomsView(mut rooms: Signal<Vec<Room>>, mut events: Signal<Vec<Event>>, mut message: Signal<String>) -> Element {
+fn RoomsView(
+    mut rooms: Signal<Vec<Room>>,
+    mut events: Signal<Vec<Event>>,
+    mut message: Signal<String>,
+) -> Element {
     let mut name = use_signal(String::new);
     let mut capacity = use_signal(String::new);
     rsx! {
@@ -636,87 +644,102 @@ fn SettingsView(
 }
 
 fn validate_event_for_ui(
-    event: &Event, events: &[Event], teachers: &[Teacher], rooms: &[Room],
+    event: &Event,
+    events: &[Event],
+    teachers: &[Teacher],
+    rooms: &[Room],
     rules: &EventValidationRules<'_>,
 ) -> Vec<ValidationIssue> {
     validate_event(event, events, teachers, rooms, rules)
 }
 
 fn subjects_from(events: &[Event], teachers: &[Teacher]) -> Vec<String> {
-    let mut values=std::collections::BTreeSet::new();
-    for teacher in teachers { for area in &teacher.areas { let value=area.trim(); if !value.is_empty(){values.insert(value.to_string());} } }
-    for event in events { let value=event.area.trim(); if !value.is_empty(){values.insert(value.to_string());} }
+    let mut values = std::collections::BTreeSet::new();
+    for teacher in teachers {
+        for area in &teacher.areas {
+            let value = area.trim();
+            if !value.is_empty() {
+                values.insert(value.to_string());
+            }
+        }
+    }
+    for event in events {
+        let value = event.area.trim();
+        if !value.is_empty() {
+            values.insert(value.to_string());
+        }
+    }
     values.into_iter().collect()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn save_event(value: &Event) {
-    let value=value.clone();
+    let value = value.clone();
     spawn(async move {
-        if let Ok(repo)=timetable_storage::SqliteRepository::open().await {
-            let _=repo.save_event(&value).await;
+        if let Ok(repo) = timetable_storage::SqliteRepository::open().await {
+            let _ = repo.save_event(&value).await;
         }
     });
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn save_event_delete(id: &str) {
-    let id=id.to_string();
+    let id = id.to_string();
     spawn(async move {
-        if let Ok(repo)=timetable_storage::SqliteRepository::open().await {
-            let _=repo.delete_event(&id).await;
+        if let Ok(repo) = timetable_storage::SqliteRepository::open().await {
+            let _ = repo.delete_event(&id).await;
         }
     });
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn save_teacher(value: &Teacher) {
-    let value=value.clone();
+    let value = value.clone();
     spawn(async move {
-        if let Ok(repo)=timetable_storage::SqliteRepository::open().await {
-            let _=repo.save_teacher(&value).await;
+        if let Ok(repo) = timetable_storage::SqliteRepository::open().await {
+            let _ = repo.save_teacher(&value).await;
         }
     });
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn delete_teacher(id: &str) {
-    let id=id.to_string();
+    let id = id.to_string();
     spawn(async move {
-        if let Ok(repo)=timetable_storage::SqliteRepository::open().await {
-            let _=repo.delete_teacher(&id).await;
+        if let Ok(repo) = timetable_storage::SqliteRepository::open().await {
+            let _ = repo.delete_teacher(&id).await;
         }
     });
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn save_room(value: &Room) {
-    let value=value.clone();
+    let value = value.clone();
     spawn(async move {
-        if let Ok(repo)=timetable_storage::SqliteRepository::open().await {
-            let _=repo.save_room(&value).await;
+        if let Ok(repo) = timetable_storage::SqliteRepository::open().await {
+            let _ = repo.save_room(&value).await;
         }
     });
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn delete_room(id: &str) {
-    let id=id.to_string();
+    let id = id.to_string();
     spawn(async move {
-        if let Ok(repo)=timetable_storage::SqliteRepository::open().await {
-            let _=repo.delete_room(&id).await;
+        if let Ok(repo) = timetable_storage::SqliteRepository::open().await {
+            let _ = repo.delete_room(&id).await;
         }
     });
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn save_setting<T: serde::Serialize>(key: &str, value: &T) {
-    let key=key.to_string();
-    let value=serde_json::to_string(value).unwrap_or_default();
+    let key = key.to_string();
+    let value = serde_json::to_string(value).unwrap_or_default();
     spawn(async move {
-        if let Ok(repo)=timetable_storage::SqliteRepository::open().await {
-            if let Ok(value)=serde_json::from_str::<serde_json::Value>(&value) {
-                let _=repo.set_setting(&key,&value).await;
+        if let Ok(repo) = timetable_storage::SqliteRepository::open().await {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&value) {
+                let _ = repo.set_setting(&key, &value).await;
             }
         }
     });
@@ -732,16 +755,20 @@ fn export_report(
     breaks: Vec<Break>,
     message: &mut Signal<String>,
 ) {
-    #[cfg(feature="exports")]
+    #[cfg(feature = "exports")]
     spawn(async move {
-        if let Some(handle)=AsyncFileDialog::new().set_file_name("timetable.pdf").save_file().await {
+        if let Some(handle) = AsyncFileDialog::new()
+            .set_file_name("timetable.pdf")
+            .save_file()
+            .await
+        {
             match export::write_pdf(&handle.path(), &events, &teachers, &rooms, &breaks) {
                 Ok(_) => message.set("PDF exported".into()),
                 Err(error) => message.set(format!("PDF export failed: {error}")),
             }
         }
     });
-    #[cfg(not(feature="exports"))]
+    #[cfg(not(feature = "exports"))]
     message.set("PDF export is unavailable in this build".into());
 }
 
@@ -751,16 +778,20 @@ fn export_docx_report(
     rooms: Vec<Room>,
     message: &mut Signal<String>,
 ) {
-    #[cfg(feature="exports")]
+    #[cfg(feature = "exports")]
     spawn(async move {
-        if let Some(handle)=AsyncFileDialog::new().set_file_name("timetable.docx").save_file().await {
+        if let Some(handle) = AsyncFileDialog::new()
+            .set_file_name("timetable.docx")
+            .save_file()
+            .await
+        {
             match export::write_docx(&handle.path(), &events, &teachers, &rooms) {
                 Ok(_) => message.set("DOCX exported".into()),
                 Err(error) => message.set(format!("DOCX export failed: {error}")),
             }
         }
     });
-    #[cfg(not(feature="exports"))]
+    #[cfg(not(feature = "exports"))]
     message.set("DOCX export is unavailable in this build".into());
 }
 
