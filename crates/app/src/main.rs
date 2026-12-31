@@ -302,7 +302,7 @@ fn TimetableView(
                 onchange: move |e| {
                     let value = e.value();
                     room_filter.set(if value.is_empty() { Vec::new() } else { vec![value] });
-                }
+                },
                 option { value: "", "All rooms" }
                 for room in rooms.read().iter() { option { value: "{room.id}", "{room.name}" } }
             }
@@ -310,7 +310,7 @@ fn TimetableView(
                 onchange: move |e| {
                     let value = e.value();
                     subject_filter.set(if value.is_empty() { Vec::new() } else { vec![value] });
-                }
+                },
                 option { value: "", "All subjects" }
                 for subject in subjects_from(events.read().as_slice(), teachers.read().as_slice()) { option { value: "{subject}", "{subject}" } }
             }
@@ -326,7 +326,7 @@ fn TimetableView(
             div { class: "timetable-grid",
                 div { class: "corner" }
                 for day in config.read().days.iter() { div { class: "day-head", "{day}" } }
-                for room in rooms.read().iter() {
+                for room in rooms.read().to_vec() {
                     div { class: "room-label", strong { "{room.name}" } if let Some(capacity) = room.capacity { small { "{capacity} seats" } } }
                     for day_index in 0..config.read().days.len() {
                         div { class: "slot", onclick: move |_| {
@@ -335,7 +335,11 @@ fn TimetableView(
                             selected_event.set(None);
                             editor_open.set(true);
                         },
-                            for event in visible_events.iter().filter(|e| e.day_index as usize == day_index && e.room_id.as_deref()==Some(room.id.as_str())) {
+                            for event in visible_events
+                                .iter()
+                                .filter(|e| e.day_index as usize == day_index && e.room_id.as_deref()==Some(room.id.as_str()))
+                                .cloned()
+                            {
                                 button { class: "event-card", onclick: move |_| {
                                     selected_event.set(Some(event.clone()));
                                     draft.set(event.clone());
@@ -378,7 +382,7 @@ fn TimetableView(
                     }
                     if !suggestions.read().is_empty() {
                         div { class:"suggestions",
-                            for slot in suggestions.read().iter() {
+                            for slot in suggestions.read().to_vec() {
                                 button { class:"button", onclick: move |_| {
                                     draft.write().day_index=slot.day_index;
                                     draft.write().start=slot.start.clone();
@@ -450,7 +454,9 @@ fn TimetableView(
                             if issues.iter().any(|issue| matches!(issue.code,"teacher-conflict"|"room-conflict"|"unavailable"|"subject-window")) {
                                 message.set(format!("Blocked: {}", issues[0].message)); return;
                             }
-                            if let Some(index)=events.read().iter().position(|event|event.id==value.id) {
+                            let existing_index =
+                                events.read().iter().position(|event| event.id == value.id);
+                            if let Some(index) = existing_index {
                                 events.write()[index]=value.clone();
                             } else { events.write().push(value.clone()); }
                             #[cfg(not(target_arch="wasm32"))] save_event(&value);
@@ -637,19 +643,17 @@ fn SettingsView(
                     button { class:"button", onclick: move |_| {
                         spawn(async move {
                             #[cfg(not(target_arch="wasm32"))]
-                            if let Some(handle)=AsyncFileDialog::new().add_filter("JSON","json").pick_file().await {
-                                match handle.read().await {
-                                    Ok(bytes) => match serde_json::from_slice::<AppSnapshot>(&bytes) {
-                                        Ok(snapshot) => match timetable_storage::SqliteRepository::open().await {
-                                            Ok(repo) => match repo.import_backup(&snapshot).await {
-                                                Ok(warnings) => if warnings.is_empty(){ message.set("Backup restored".into()) } else { message.set(format!("Backup restored with warnings: {}", warnings.join("; "))) },
-                                                Err(error) => message.set(format!("Restore failed: {error}")),
-                                            },
-                                            Err(error) => message.set(format!("Could not open database: {error}")),
+                            if let Some(handle)=AsyncFileDialog::new().add_filter("JSON",&["json"]).pick_file().await {
+                                let bytes = handle.read().await;
+                                match serde_json::from_slice::<AppSnapshot>(&bytes) {
+                                    Ok(snapshot) => match timetable_storage::SqliteRepository::open().await {
+                                        Ok(repo) => match repo.import_backup(&snapshot).await {
+                                            Ok(warnings) => if warnings.is_empty(){ message.set("Backup restored".into()) } else { message.set(format!("Backup restored with warnings: {}", warnings.join("; "))) },
+                                            Err(error) => message.set(format!("Restore failed: {error}")),
                                         },
-                                        Err(error) => message.set(format!("Invalid backup: {error}")),
-                                    },
-                                    Err(error) => message.set(format!("Could not read backup: {error}")),
+                                        Err(error) => message.set(format!("Could not open database: {error}")),
+                                            },
+                                    Err(error) => message.set(format!("Invalid backup: {error}")),
                                 }
                             }
                         });
