@@ -2,8 +2,8 @@
 
 use dioxus::prelude::*;
 use rfd::AsyncFileDialog;
-use timetable_domain::*;
 use timetable_domain::Event as TimetableEvent;
+use timetable_domain::*;
 
 #[cfg(feature = "exports")]
 mod export;
