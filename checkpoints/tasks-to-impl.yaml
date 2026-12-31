@@ -1,0 +1,16 @@
+checkpoint:
+  task: "Implement complete Rust timetable application"
+  status: partial
+  source:
+    - "rust_prompt.md"
+    - "timetable-web-md3-electron/src/App.jsx"
+    - "timetable-web-md3-electron/src/components/TimetableMUI.jsx"
+  implemented:
+    - "shared domain models and scheduling validation"
+    - "SQLite migration and repository"
+    - "Dioxus desktop/web shell"
+    - "timetable, teacher, room, settings, and backup UI"
+    - "PDF/DOCX export"
+  remaining:
+    - "No Rust toolchain was available, so build/test validation remains unrun"
+    - "Web IndexedDB persistence adapter is not yet connected"

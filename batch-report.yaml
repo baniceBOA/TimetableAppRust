@@ -1,0 +1,19 @@
+status: partial
+implementation:
+  files:
+    - Cargo.toml
+    - crates/domain/src/lib.rs
+    - crates/storage/src/lib.rs
+    - crates/storage/migrations/202411250001_init.sql
+    - crates/app/src/main.rs
+    - crates/app/src/export.rs
+    - README.md
+tests:
+  pass: unknown
+  fail: unknown
+  skipped: "Formatting passed; workspace test/build dependency compilation was stopped before completion"
+warnings:
+  - severity: HIGH
+    message: "Rust linting and workspace tests have not completed; the first dependency build was stopped after prolonged compilation"
+  - severity: HIGH
+    message: "The web target currently uses in-memory state; IndexedDB persistence is not implemented"
