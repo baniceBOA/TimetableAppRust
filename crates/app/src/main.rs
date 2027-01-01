@@ -388,11 +388,11 @@ fn TimetableView(
         .iter()
         .map(|room| (room.id.clone(), room_display_name(room, &all_rooms)))
         .collect::<Vec<_>>();
-    let grid_min_width = 120 + visible_rooms.len() * 150;
-    let grid_columns = if visible_rooms.is_empty() {
-        "120px".to_string()
+    let grid_min_width = 160 + time_slots.len().max(1) * 120;
+    let grid_columns = if time_slots.is_empty() {
+        "160px minmax(120px, 1fr)".to_string()
     } else {
-        format!("120px repeat({}, minmax(150px, 1fr))", visible_rooms.len())
+        format!("160px repeat({}, minmax(120px, 1fr))", time_slots.len())
     };
     let lesson_subject_options = if let Some(teacher_id) = draft.read().teacher_id.clone() {
         teachers
@@ -466,86 +466,97 @@ fn TimetableView(
         div { class: "grid-card",
             div { class: "timetable-grid",
                 style: "grid-template-columns: {grid_columns}; min-width: {grid_min_width}px;",
-                div { class: "corner" }
-                for room in visible_rooms.iter() {
-                    div { class: "room-label", strong { "{room.name}" } if let Some(capacity) = room.capacity { small { "{capacity} seats" } } }
+                div { class: "corner", "Room" }
+                if time_slots.is_empty() {
+                    div { class: "day-head", "No configured time slots" }
+                } else {
+                    for slot_time in time_slots.iter() {
+                        div { class: "day-head", "{slot_time}" }
+                    }
                 }
                 for day_index in 0..config.read().days.len() {
-                    div { class: "day-head", style: "height: auto; min-height: 96px;", "{config.read().days[day_index]}" }
+                    div {
+                        class: "day-head",
+                        style: "grid-column: 1 / -1; height: auto; min-height: 48px; display: flex; align-items: center; justify-content: flex-start; padding: 0 12px;",
+                        "{config.read().days[day_index]}"
+                    }
                     for room in visible_rooms.iter() {
-                        div { class: "day-track",
-                            for slot_time in time_slots.iter().cloned() {
-                                div {
-                                    class: "time-slot",
-                                    onclick: {
-                                        let room_id = room.id.clone();
-                                        let start_time = slot_time.clone();
-                                        let day = day_index as u32;
-                                        move |_| {
-                                            let start_minutes = to_minutes(&start_time).unwrap_or(480);
-                                            draft.set(TimetableEvent {
-                                                id:new_id(), title:String::new(), day_index:day,
-                                                start:start_time.clone(),
-                                                end:format_minutes(start_minutes.saturating_add(30).min(24 * 60)),
-                                                teacher_id:None, teacher_ids:Vec::new(),
-                                                area:String::new(), subjects:Vec::new(),
-                                                room_id:Some(room_id.clone()), color:"#2D8CFF".into(), class_size:None,
-                                            });
-                                            selected_event.set(None);
-                                            suggestions.set(Vec::new());
-                                            editor_open.set(true);
-                                        }
-                                    },
-                                    ondragover: move |e: DragEvent| e.prevent_default(),
-                                    ondrop: {
-                                        let room_id = room.id.clone();
-                                        let start_time = slot_time.clone();
-                                        let day = day_index as u32;
-                                        move |e: DragEvent| {
-                                            e.prevent_default();
-                                            if let Some(event_id) = drag_event_id(&e).or_else(|| dragged_event.read().clone()) {
-                                                if move_event_to_grid(
-                                                    &event_id, day, room_id.clone(), start_time.clone(),
-                                                    move_state, message,
-                                                ) {
-                                                    parked_event_ids.write().retain(|id| id != &event_id);
-                                                }
+                        div { class: "room-label", strong { "{room.name}" }
+                            if let Some(capacity) = room.capacity { small { "{capacity} seats" } }
+                        }
+                        if time_slots.is_empty() {
+                            div { class: "time-slot", "No configured time slots" }
+                        }
+                        for slot_time in time_slots.iter().cloned() {
+                            div {
+                                class: "time-slot",
+                                onclick: {
+                                    let room_id = room.id.clone();
+                                    let start_time = slot_time.clone();
+                                    let day = day_index as u32;
+                                    move |_| {
+                                        let start_minutes = to_minutes(&start_time).unwrap_or(480);
+                                        draft.set(TimetableEvent {
+                                            id:new_id(), title:String::new(), day_index:day,
+                                            start:start_time.clone(),
+                                            end:format_minutes(start_minutes.saturating_add(30).min(24 * 60)),
+                                            teacher_id:None, teacher_ids:Vec::new(),
+                                            area:String::new(), subjects:Vec::new(),
+                                            room_id:Some(room_id.clone()), color:"#2D8CFF".into(), class_size:None,
+                                        });
+                                        selected_event.set(None);
+                                        suggestions.set(Vec::new());
+                                        editor_open.set(true);
+                                    }
+                                },
+                                ondragover: move |e: DragEvent| e.prevent_default(),
+                                ondrop: {
+                                    let room_id = room.id.clone();
+                                    let start_time = slot_time.clone();
+                                    let day = day_index as u32;
+                                    move |e: DragEvent| {
+                                        e.prevent_default();
+                                        if let Some(event_id) = drag_event_id(&e).or_else(|| dragged_event.read().clone()) {
+                                            if move_event_to_grid(
+                                                &event_id, day, room_id.clone(), start_time.clone(),
+                                                move_state, message,
+                                            ) {
+                                                parked_event_ids.write().retain(|id| id != &event_id);
                                             }
                                         }
-                                    },
-                                    small { class:"time-label", "{slot_time}" }
-                                    for event in visible_events.iter().filter(|event| {
-                                        !parked_event_ids.read().contains(&event.id)
-                                            && event.day_index as usize == day_index
-                                            && event.room_id.as_deref() == Some(room.id.as_str())
-                                            && event.start == slot_time
-                                    }).cloned() {
-                                        button {
-                                            class:"event-card",
-                                            draggable:"true",
-                                            ondragstart: {
-                                                let event_id = event.id.clone();
-                                                move |e: DragEvent| {
-                                                    dragged_event.set(Some(event_id.clone()));
-                                                    if let Err(error) = set_drag_event_id(&e, &event_id) {
-                                                        message.set(format!("Could not initialize lesson drag: {error}"));
-                                                    }
+                                    }
+                                },
+                                for event in visible_events.iter().filter(|event| {
+                                    !parked_event_ids.read().contains(&event.id)
+                                        && event.day_index as usize == day_index
+                                        && event.room_id.as_deref() == Some(room.id.as_str())
+                                        && event.start == slot_time
+                                }).cloned() {
+                                    button {
+                                        class:"event-card",
+                                        draggable:"true",
+                                        ondragstart: {
+                                            let event_id = event.id.clone();
+                                            move |e: DragEvent| {
+                                                dragged_event.set(Some(event_id.clone()));
+                                                if let Err(error) = set_drag_event_id(&e, &event_id) {
+                                                    message.set(format!("Could not initialize lesson drag: {error}"));
                                                 }
-                                            },
-                                            ondragend: move |_| dragged_event.set(None),
-                                            onclick: {
-                                                let selected = event.clone();
-                                                move |e: MouseEvent| {
-                                                    e.stop_propagation();
-                                                    selected_event.set(Some(selected.clone()));
-                                                    draft.set(selected.clone());
-                                                    editor_open.set(true);
-                                                }
-                                            },
-                                            strong { "{event.title}" }
-                                            small { "{event.start}–{event.end}" }
-                                            small { "{event_subject_names(&event).join(\", \")}" }
-                                        }
+                                            }
+                                        },
+                                        ondragend: move |_| dragged_event.set(None),
+                                        onclick: {
+                                            let selected = event.clone();
+                                            move |e: MouseEvent| {
+                                                e.stop_propagation();
+                                                selected_event.set(Some(selected.clone()));
+                                                draft.set(selected.clone());
+                                                editor_open.set(true);
+                                            }
+                                        },
+                                        strong { "{event.title}" }
+                                        small { "{event.start}–{event.end}" }
+                                        small { "{event_subject_names(&event).join(\", \")}" }
                                     }
                                 }
                             }
