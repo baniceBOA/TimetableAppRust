@@ -1534,7 +1534,10 @@ mod tests {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn set_drag_event_id(event: &DragEvent, event_id: &str) -> Result<(), String> {
+fn set_drag_event_id(
+    event: &DragEvent,
+    event_id: &str,
+) -> std::result::Result<(), String> {
     let Some(transfer) = event
         .data
         .downcast::<web_sys::DragEvent>()
@@ -1548,7 +1551,7 @@ fn set_drag_event_id(event: &DragEvent, event_id: &str) -> Result<(), String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn set_drag_event_id(_: &DragEvent, _: &str) -> Result<(), String> {
+fn set_drag_event_id(_: &DragEvent, _: &str) -> std::result::Result<(), String> {
     Ok(())
 }
 
