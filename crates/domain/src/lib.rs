@@ -108,6 +108,28 @@ pub enum WindowMode {
     Forbid,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ScheduleBlockKind {
+    Lesson,
+    Break,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduleBlock {
+    pub kind: ScheduleBlockKind,
+    pub label: String,
+    pub duration_min: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimedScheduleBlock {
+    pub block: ScheduleBlock,
+    pub start_minute: u32,
+    pub end_minute: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TimetableConfig {
@@ -117,6 +139,8 @@ pub struct TimetableConfig {
     pub slots_per_hour: u32,
     pub lesson_duration_min: u32,
     pub slot_durations: Option<Vec<u32>>,
+    #[serde(default)]
+    pub daily_template: Option<Vec<ScheduleBlock>>,
     pub day_label_col_width: u32,
     pub room_label_col_width: u32,
     pub row_height: u32,
@@ -137,6 +161,7 @@ impl Default for TimetableConfig {
             slots_per_hour: 2,
             lesson_duration_min: 30,
             slot_durations: None,
+            daily_template: None,
             day_label_col_width: 80,
             room_label_col_width: 120,
             row_height: 44,
@@ -678,6 +703,26 @@ pub fn format_minutes(minutes: u32) -> String {
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
+pub fn expand_daily_template(config: &TimetableConfig) -> Vec<TimedScheduleBlock> {
+    let mut cursor = config.start_hour.min(24) * 60;
+    let mut timed_blocks = Vec::new();
+    for block in config.daily_template.iter().flatten() {
+        let Some(end) = cursor
+            .checked_add(block.duration_min)
+            .filter(|end| block.duration_min > 0 && *end <= 24 * 60)
+        else {
+            break;
+        };
+        timed_blocks.push(TimedScheduleBlock {
+            block: block.clone(),
+            start_minute: cursor,
+            end_minute: end,
+        });
+        cursor = end;
+    }
+    timed_blocks
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -949,6 +994,40 @@ mod tests {
         assert!(slots
             .iter()
             .all(|slot| to_minutes(&slot.start).is_some() && to_minutes(&slot.end).is_some()));
+    }
+
+    #[test]
+    fn expands_ordered_daily_template_with_arbitrary_durations() {
+        let config = TimetableConfig {
+            daily_template: Some(vec![
+                ScheduleBlock {
+                    kind: ScheduleBlockKind::Lesson,
+                    label: "Short lesson".into(),
+                    duration_min: 27,
+                },
+                ScheduleBlock {
+                    kind: ScheduleBlockKind::Break,
+                    label: "Break".into(),
+                    duration_min: 13,
+                },
+                ScheduleBlock {
+                    kind: ScheduleBlockKind::Lesson,
+                    label: "Double lesson".into(),
+                    duration_min: 51,
+                },
+            ]),
+            ..TimetableConfig::default()
+        };
+        let blocks = expand_daily_template(&config);
+
+        assert_eq!(
+            blocks
+                .iter()
+                .map(|block| (block.start_minute, block.end_minute))
+                .collect::<Vec<_>>(),
+            vec![(480, 507), (507, 520), (520, 571)]
+        );
+        assert_eq!(blocks[1].block.kind, ScheduleBlockKind::Break);
     }
 
     #[test]
