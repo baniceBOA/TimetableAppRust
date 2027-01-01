@@ -265,16 +265,19 @@ fn migrate_legacy_local_storage() -> BrowserSnapshot {
                 id: "r-1".into(),
                 name: "Room A2".into(),
                 capacity: Some(40),
+                parent_room_id: None,
             },
             Room {
                 id: "r-2".into(),
                 name: "Lab 2".into(),
                 capacity: Some(25),
+                parent_room_id: None,
             },
             Room {
                 id: "r-3".into(),
                 name: "Hall 1".into(),
                 capacity: Some(120),
+                parent_room_id: None,
             },
         ],
         events: vec![

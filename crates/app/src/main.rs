@@ -378,11 +378,15 @@ fn TimetableView(
     let selected_teacher_filter = teacher_filter.read().clone();
     let selected_subject_filter = subject_filter.read().clone();
     let search_value = search.read().to_lowercase();
-    let visible_rooms = rooms
-        .read()
+    let all_rooms = rooms.read().clone();
+    let visible_rooms = all_rooms
         .iter()
-        .filter(|room| selected_room_filter.is_empty() || selected_room_filter.contains(&room.id))
+        .filter(|room| room_in_selected_family(&room.id, &selected_room_filter, &all_rooms))
         .cloned()
+        .collect::<Vec<_>>();
+    let room_filter_options = all_rooms
+        .iter()
+        .map(|room| (room.id.clone(), room_display_name(room, &all_rooms)))
         .collect::<Vec<_>>();
     let grid_min_width = 120 + visible_rooms.len() * 150;
     let grid_columns = if visible_rooms.is_empty() {
@@ -408,6 +412,7 @@ fn TimetableView(
             event_matches_filters(
                 event,
                 &selected_room_filter,
+                &all_rooms,
                 selected_teacher_filter.as_deref(),
                 &selected_subject_filter,
                 &search_value,
@@ -427,7 +432,9 @@ fn TimetableView(
                     room_filter.set(if value.is_empty() { Vec::new() } else { vec![value] });
                 },
                 option { value: "", "All rooms" }
-                for room in rooms.read().iter() { option { value: "{room.id}", "{room.name}" } }
+                for (room_id, room_name) in room_filter_options {
+                    option { value: "{room_id}", "{room_name}" }
+                }
             }
             select { class: "field compact", aria_label: "Teacher filter",
                 value: selected_teacher_filter.clone().unwrap_or_default(),
@@ -1020,20 +1027,34 @@ fn RoomsView(
 ) -> Element {
     let mut name = use_signal(String::new);
     let mut capacity = use_signal(String::new);
+    let mut parent_room_id = use_signal(|| None::<String>);
     rsx! {
         div { class:"toolbar",
             input { class:"field", placeholder:"Room name", value:"{name}", oninput: move |e| name.set(e.value()) }
             input { class:"field", r#type:"number", min:"0", placeholder:"Capacity", value:"{capacity}", oninput: move |e| capacity.set(e.value()) }
+            select {
+                class:"field",
+                aria_label:"Parent grade or room",
+                value: parent_room_id.read().clone().unwrap_or_default(),
+                onchange: move |e| {
+                    let value = e.value();
+                    parent_room_id.set(if value.is_empty() { None } else { Some(value) });
+                },
+                option { value:"", "Grade or standalone room" }
+                for parent in rooms.read().iter().filter(|room| room.parent_room_id.is_none()) {
+                    option { value:"{parent.id}", "Stream under {parent.name}" }
+                }
+            }
             button { class:"button primary", onclick: move |_| {
                 let value=name.read().trim().to_string();
                 if value.is_empty(){ message.set("Room name is required".into()); return; }
-                let room=Room{id:new_id(),name:value,capacity:capacity.read().parse().ok()};
+                let room=Room{id:new_id(),name:value,capacity:capacity.read().parse().ok(),parent_room_id:parent_room_id.read().clone()};
                 rooms.write().push(room.clone());
                 for event in events.write().iter_mut() {
                     if event.room_id.as_deref()==Some(room.id.as_str()) { /* preserve */ }
                 }
                 #[cfg(not(target_arch="wasm32"))] save_room(&room);
-                name.set(String::new()); capacity.set(String::new());
+                name.set(String::new()); capacity.set(String::new()); parent_room_id.set(None);
                 message.set("Room added".into());
             }, "Add room" }
         }
@@ -1041,9 +1062,56 @@ fn RoomsView(
             for room in rooms.read().to_vec() {
                 div { class:"resource-card",
                     div { class:"room-icon", "R" }
-                    div { class:"resource-main", strong { "{room.name}" } small { if let Some(capacity)=room.capacity { "{capacity} seats" } else { "Capacity optional" } } }
+                    div { class:"resource-main",
+                        strong { "{room.name}" }
+                        small {
+                            if let Some(parent_id) = room.parent_room_id.as_ref() {
+                                if let Some(parent) = rooms.read().iter().find(|item| item.id == *parent_id) {
+                                    "Stream under {parent.name}"
+                                } else {
+                                    "Parent room unavailable"
+                                }
+                            } else {
+                                "Grade or standalone room"
+                            }
+                        }
+                        if let Some(capacity)=room.capacity { small { "{capacity} seats" } }
+                        label {
+                            class:"database-note",
+                            "Parent grade or room"
+                            select {
+                                class:"field",
+                                aria_label:"Parent grade or room",
+                                value: room.parent_room_id.clone().unwrap_or_default(),
+                                onchange: {
+                                    let room_id = room.id.clone();
+                                    move |e| {
+                                        let value = e.value();
+                                        let parent_id = if value.is_empty() { None } else { Some(value) };
+                                        if let Some(existing) = rooms.write().iter_mut().find(|item| item.id == room_id) {
+                                            existing.parent_room_id = parent_id;
+                                            #[cfg(not(target_arch="wasm32"))]
+                                            save_room(existing);
+                                        }
+                                        message.set("Room grouping updated".into());
+                                    }
+                                },
+                                option { value:"", "No parent" }
+                                for parent in rooms.read().iter().filter(|item| item.id != room.id && item.parent_room_id.is_none()) {
+                                    option { value:"{parent.id}", "Stream under {parent.name}" }
+                                }
+                            }
+                        }
+                    }
                     button { class:"button danger", onclick: move |_| {
                         let id=room.id.clone();
+                        for child in rooms.write().iter_mut() {
+                            if child.parent_room_id.as_deref() == Some(id.as_str()) {
+                                child.parent_room_id = None;
+                                #[cfg(not(target_arch="wasm32"))]
+                                save_room(child);
+                            }
+                        }
                         rooms.write().retain(|item|item.id!=id);
                         for event in events.write().iter_mut() {
                             if event.room_id.as_deref()==Some(id.as_str()) { event.room_id=None; }
@@ -1310,9 +1378,29 @@ fn validate_model_snapshot(snapshot: &AppSnapshot) -> std::result::Result<(), St
         || snapshot
             .rooms
             .iter()
-            .any(|room| room.id.trim().is_empty() || room.name.trim().is_empty())
+            .any(|room| {
+                room.id.trim().is_empty()
+                    || room.name.trim().is_empty()
+                    || room.parent_room_id.as_deref().is_some_and(|parent_id| {
+                        parent_id == room.id || !room_ids.contains(parent_id)
+                    })
+            })
     {
-        return Err("room IDs and names must be non-empty and unique".into());
+        return Err("room IDs, names, and parent references must be valid and unique".into());
+    }
+    for room in &snapshot.rooms {
+        let mut ancestor_ids = std::collections::HashSet::from([room.id.as_str()]);
+        let mut parent_id = room.parent_room_id.as_deref();
+        while let Some(id) = parent_id {
+            if !ancestor_ids.insert(id) {
+                return Err(format!("room '{}' has a cyclic parent relationship", room.name));
+            }
+            parent_id = snapshot
+                .rooms
+                .iter()
+                .find(|candidate| candidate.id == id)
+                .and_then(|parent| parent.parent_room_id.as_deref());
+        }
     }
     let mut event_ids = std::collections::HashSet::new();
     for event in &snapshot.events {
@@ -1443,6 +1531,7 @@ fn timetable_time_slots(config: &TimetableConfig, events: &[TimetableEvent]) -> 
 fn event_matches_filters(
     event: &TimetableEvent,
     room_filter: &[String],
+    rooms: &[Room],
     teacher_filter: Option<&str>,
     subject_filter: &[String],
     search: &str,
@@ -1451,7 +1540,7 @@ fn event_matches_filters(
         || event
             .room_id
             .as_ref()
-            .is_some_and(|room_id| room_filter.contains(room_id)))
+            .is_some_and(|room_id| room_in_selected_family(room_id, room_filter, rooms)))
         && teacher_filter.is_none_or(|teacher_id| {
             event.teacher_id.as_deref() == Some(teacher_id)
                 || event.teacher_ids.iter().any(|id| id == teacher_id)
@@ -1470,6 +1559,41 @@ fn event_matches_filters(
                 .any(|subject| subject.to_lowercase().contains(search)))
 }
 
+fn room_in_selected_family(room_id: &str, room_filter: &[String], rooms: &[Room]) -> bool {
+    if room_filter.is_empty() {
+        return true;
+    }
+
+    let mut current_id = Some(room_id);
+    for _ in 0..=rooms.len() {
+        let Some(id) = current_id else {
+            break;
+        };
+        if room_filter.iter().any(|selected_id| selected_id == id) {
+            return true;
+        }
+        current_id = rooms
+            .iter()
+            .find(|room| room.id == id)
+            .and_then(|room| room.parent_room_id.as_deref());
+    }
+    false
+}
+
+fn room_display_name(room: &Room, rooms: &[Room]) -> String {
+    let mut names = vec![room.name.as_str()];
+    let mut parent_id = room.parent_room_id.as_deref();
+    for _ in 0..rooms.len() {
+        let Some(parent) = parent_id.and_then(|id| rooms.iter().find(|room| room.id == id)) else {
+            break;
+        };
+        names.push(&parent.name);
+        parent_id = parent.parent_room_id.as_deref();
+    }
+    names.reverse();
+    names.join(" / ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1479,30 +1603,53 @@ mod tests {
         let event = TimetableEvent {
             id: "lesson-1".into(),
             title: "Science".into(),
-            room_id: Some("room-1".into()),
+            room_id: Some("stream-a".into()),
             teacher_id: None,
             teacher_ids: vec!["teacher-1".into(), "teacher-2".into()],
             subjects: vec!["Biology".into()],
             ..TimetableEvent::default()
         };
+        let rooms = vec![
+            Room {
+                id: "grade-10".into(),
+                name: "Grade 10".into(),
+                capacity: None,
+                parent_room_id: None,
+            },
+            Room {
+                id: "stream-a".into(),
+                name: "Stream A".into(),
+                capacity: None,
+                parent_room_id: Some("grade-10".into()),
+            },
+            Room {
+                id: "grade-11".into(),
+                name: "Grade 11".into(),
+                capacity: None,
+                parent_room_id: None,
+            },
+        ];
 
         assert!(event_matches_filters(
             &event,
-            &["room-1".into()],
+            &["grade-10".into()],
+            &rooms,
             Some("teacher-2"),
             &["biology".into()],
             "sci",
         ));
         assert!(!event_matches_filters(
             &event,
-            &["room-2".into()],
+            &["grade-11".into()],
+            &rooms,
             Some("teacher-2"),
             &["biology".into()],
             "sci",
         ));
         assert!(!event_matches_filters(
             &event,
-            &["room-1".into()],
+            &["grade-10".into()],
+            &rooms,
             Some("teacher-3"),
             &["biology".into()],
             "sci",
@@ -1519,12 +1666,14 @@ mod tests {
         assert!(event_matches_filters(
             &event,
             &[],
+            &[],
             Some("teacher-1"),
             &[],
             ""
         ));
         assert!(!event_matches_filters(
             &event,
+            &[],
             &[],
             Some("teacher-2"),
             &[],

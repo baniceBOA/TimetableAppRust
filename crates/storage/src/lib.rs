@@ -256,7 +256,9 @@ impl SqliteRepository {
     }
 
     pub async fn list_rooms(&self) -> StorageResult<Vec<Room>> {
-        let rows = sqlx::query("SELECT id,name,capacity FROM rooms ORDER BY display_order,id")
+        let rows = sqlx::query(
+            "SELECT id,name,capacity,parent_room_id FROM rooms ORDER BY display_order,id",
+        )
             .fetch_all(&self.pool)
             .await?;
         Ok(rows
@@ -269,6 +271,7 @@ impl SqliteRepository {
                     .ok()
                     .flatten()
                     .map(|v| v as u32),
+                parent_room_id: row.try_get("parent_room_id").ok().flatten(),
             })
             .collect())
     }
@@ -359,14 +362,18 @@ impl SqliteRepository {
     }
 
     pub async fn save_room(&self, room: &Room) -> StorageResult<()> {
-        sqlx::query("INSERT INTO rooms(id,name,capacity,display_order) VALUES (?1,?2,?3,(SELECT COUNT(*) FROM rooms)) ON CONFLICT(id) DO UPDATE SET name=excluded.name,capacity=excluded.capacity")
-            .bind(&room.id).bind(&room.name).bind(room.capacity.map(|v| v as i64))
+        sqlx::query("INSERT INTO rooms(id,name,capacity,parent_room_id,display_order) VALUES (?1,?2,?3,?4,(SELECT COUNT(*) FROM rooms)) ON CONFLICT(id) DO UPDATE SET name=excluded.name,capacity=excluded.capacity,parent_room_id=excluded.parent_room_id")
+            .bind(&room.id).bind(&room.name).bind(room.capacity.map(|v| v as i64)).bind(&room.parent_room_id)
             .execute(&self.pool).await?;
         Ok(())
     }
 
     pub async fn delete_room(&self, id: &str) -> StorageResult<()> {
         let mut tx = self.pool.begin().await?;
+        sqlx::query("UPDATE rooms SET parent_room_id=NULL WHERE parent_room_id=?1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("UPDATE events SET room_id=NULL WHERE room_id=?1")
             .bind(id)
             .execute(&mut *tx)
@@ -831,10 +838,11 @@ impl SqliteRepository {
                 warnings.push("Skipped room with empty name".into());
                 continue;
             }
-            sqlx::query("INSERT INTO rooms(id,name,capacity,display_order) VALUES (?1,?2,?3,?4)")
+            sqlx::query("INSERT INTO rooms(id,name,capacity,parent_room_id,display_order) VALUES (?1,?2,?3,?4,?5)")
                 .bind(&room.id)
                 .bind(room.name.trim())
                 .bind(room.capacity.map(|v| v as i64))
+                .bind(&room.parent_room_id)
                 .bind(position as i64)
                 .execute(&mut *tx)
                 .await?;

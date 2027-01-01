@@ -23,6 +23,8 @@ pub struct Room {
     pub name: String,
     #[serde(default)]
     pub capacity: Option<u32>,
+    #[serde(default)]
+    pub parent_room_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -790,6 +792,7 @@ mod tests {
             id: "r1".into(),
             name: "Room".into(),
             capacity: Some(10),
+            parent_room_id: None,
         }];
         let existing = vec![event("existing", 0, "09:00", "10:00")];
         let candidate = event("candidate", 0, "09:30", "10:30");
@@ -824,6 +827,7 @@ mod tests {
             id: "r1".into(),
             name: "Room".into(),
             capacity: None,
+            parent_room_id: None,
         }];
         let windows = vec![SubjectWindow {
             id: "w1".into(),
@@ -887,6 +891,7 @@ mod tests {
             id: "r1".into(),
             name: "Room".into(),
             capacity: None,
+            parent_room_id: None,
         }];
         let unavailable = vec![TeacherUnavailability {
             id: "u1".into(),
@@ -945,6 +950,7 @@ mod tests {
             id: "r1".into(),
             name: "Room".into(),
             capacity: None,
+            parent_room_id: None,
         }];
         let teachers = vec![Teacher {
             id: "t1".into(),
