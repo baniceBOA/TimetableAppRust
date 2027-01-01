@@ -1085,7 +1085,7 @@ fn RoomsView(
                                 value: room.parent_room_id.clone().unwrap_or_default(),
                                 onchange: {
                                     let room_id = room.id.clone();
-                                    move |e| {
+                                    move |e: FormEvent| {
                                         let value = e.value();
                                         let parent_id = if value.is_empty() { None } else { Some(value) };
                                         if let Some(existing) = rooms.write().iter_mut().find(|item| item.id == room_id) {
