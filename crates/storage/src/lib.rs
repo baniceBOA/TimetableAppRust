@@ -750,7 +750,10 @@ impl SqliteRepository {
             export_options: self.get_setting("exportOptions").await?,
             branding: self.get_setting("branding").await?,
             filters: Some(BackupFilters {
-                teacher_filter: None,
+                teacher_filter: self
+                    .get_setting::<Option<String>>("teacherFilter")
+                    .await?
+                    .unwrap_or_default(),
                 rooms_filter: self.get_setting("roomsFilter").await?.unwrap_or_default(),
                 subject_filter: self.get_setting("subjectFilter").await?.unwrap_or_default(),
             }),
@@ -924,6 +927,8 @@ impl SqliteRepository {
             self.set_setting("branding", branding).await?;
         }
         if let Some(filters) = &snapshot.filters {
+            self.set_setting("teacherFilter", &filters.teacher_filter)
+                .await?;
             self.set_setting("roomsFilter", &filters.rooms_filter)
                 .await?;
             self.set_setting("subjectFilter", &filters.subject_filter)

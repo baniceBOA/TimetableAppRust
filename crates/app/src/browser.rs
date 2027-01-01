@@ -23,6 +23,8 @@ pub struct BrowserSnapshot {
     pub limits: LimitSwitches,
     pub free_slots: bool,
     pub room_filter: Vec<String>,
+    #[serde(default)]
+    pub teacher_filter: Option<String>,
     pub subject_filter: Vec<String>,
 }
 

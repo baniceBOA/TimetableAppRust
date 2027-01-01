@@ -27,7 +27,7 @@ rfd = "0.15"
 js-sys = "0.3"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Blob", "BlobPropertyBag", "DomException", "Document", "Event", "EventTarget", "HtmlAnchorElement", "IdbDatabase", "IdbFactory", "IdbObjectStore", "IdbOpenDbRequest", "IdbRequest", "IdbTransaction", "Storage", "Url", "Window"] }
+web-sys = { version = "0.3", features = ["Blob", "BlobPropertyBag", "DataTransfer", "DomException", "Document", "DragEvent", "Event", "EventTarget", "HtmlAnchorElement", "IdbDatabase", "IdbFactory", "IdbObjectStore", "IdbOpenDbRequest", "IdbRequest", "IdbTransaction", "Storage", "Url", "Window"] }
 
 [features]
 default = ["exports"]
